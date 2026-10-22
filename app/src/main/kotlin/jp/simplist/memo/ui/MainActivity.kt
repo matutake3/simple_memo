@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
-import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
@@ -14,6 +13,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.snackbar.Snackbar
 import jp.simplist.memo.R
 import jp.simplist.memo.data.AppSettings
 import jp.simplist.memo.data.ListSortMode
@@ -41,6 +41,8 @@ import kotlinx.coroutines.launch
  * SPEC §4.1 / DESIGN_SPEC §7-A 参照。
  */
 class MainActivity : ThemedActivity() {
+    private var updateGate: jp.simplist.memo.update.ImmediateUpdateGate? = null
+
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var memoAdapter: MemoListAdapter
@@ -51,9 +53,8 @@ class MainActivity : ThemedActivity() {
     private lateinit var itemTouchHelper: ItemTouchHelper
 
     private var currentSelection: TagFilterSelection = TagFilterSelection.All
-    private var savedSelectionBeforeSort: TagFilterSelection? = null
-    /** ドラッグ並び替え UI が有効な状態 (旧 sortMode)。listSortMode (永続) とは別概念。 */
-    private var isReordering: Boolean = false
+    /** ハンドルでドラッグ実行中。drop でカスタム順を保存して false に戻す。 */
+    private var isDragging: Boolean = false
     /** 複数選択モード (長押しから入る)。 */
     private var isMultiSelectMode: Boolean = false
     private val selectedMemoIds: MutableSet<Long> = mutableSetOf()
@@ -66,6 +67,7 @@ class MainActivity : ThemedActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        updateGate = jp.simplist.memo.update.ImmediateUpdateGate(this)
         binding.root.applySystemBarsInsets()
 
         memoRepo = MemoRepository.get(this)
@@ -95,6 +97,7 @@ class MainActivity : ThemedActivity() {
 
     override fun onResume() {
         super.onResume()
+        updateGate?.check()
         // 認証必要なら目隠しオーバーレイを出してから guard を呼ぶ
         // (背後にメモ一覧が透けて見えないようにする)
         if (settings.privacyLockEnabled && !PrivacyLockController.isUnlocked()) {
@@ -116,27 +119,50 @@ class MainActivity : ThemedActivity() {
         binding.memoList.layoutManager = LinearLayoutManager(this)
         binding.memoList.adapter = memoAdapter
 
-        // ItemTouchHelper for drag reorder (isReordering 中のみ有効)
+        // ハンドルからのドラッグ並び替え (上下) + 左右スワイプ削除。
+        // 複数選択中は両方無効。保護中メモはスワイプ削除のみ無効 (ドラッグは可)。
         val callback = object : ItemTouchHelper.SimpleCallback(
-            ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0,
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN,
+            ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
         ) {
             override fun isLongPressDragEnabled(): Boolean = false
+
+            override fun getMovementFlags(
+                rv: RecyclerView,
+                vh: RecyclerView.ViewHolder,
+            ): Int {
+                if (isMultiSelectMode) return makeMovementFlags(0, 0)
+                val memo = memoAdapter.memoAt(vh.bindingAdapterPosition)
+                val swipe = if (memo?.isProtected == true) 0 else ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
+                return makeMovementFlags(ItemTouchHelper.UP or ItemTouchHelper.DOWN, swipe)
+            }
+
+            override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, actionState: Int) {
+                super.onSelectedChanged(vh, actionState)
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && !isDragging) {
+                    isDragging = true
+                    memoAdapter.setDragging(true)
+                }
+            }
 
             override fun onMove(
                 rv: RecyclerView,
                 vh: RecyclerView.ViewHolder,
                 target: RecyclerView.ViewHolder,
             ): Boolean {
-                if (!isReordering) return false
+                if (!isDragging) return false
                 memoAdapter.moveItem(vh.bindingAdapterPosition, target.bindingAdapterPosition)
                 return true
             }
 
-            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {}
+            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
+                val memo = memoAdapter.memoAt(vh.bindingAdapterPosition) ?: return
+                swipeDelete(memo)
+            }
 
             override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
                 super.clearView(rv, vh)
-                if (isReordering) commitManualOrder()
+                if (isDragging) onDragEnded()
             }
         }
         itemTouchHelper = ItemTouchHelper(callback)
@@ -150,11 +176,16 @@ class MainActivity : ThemedActivity() {
         binding.searchButton.setOnClickListener {
             startActivity(Intent(this, SearchActivity::class.java))
         }
+        // ✨ アイコン: AI でリストを作る (プロンプト下書き画面)
+        binding.aiButton.setOnClickListener {
+            startActivity(Intent(this, jp.simplist.memo.ai.PromptBuilderActivity::class.java))
+        }
         // ⇅ アイコン: 並び替え基準ダイアログを表示
         binding.sortButton.setOnClickListener { showSortDialog() }
-        // 「完了」: ドラッグ並び替えモードを抜ける
-        binding.sortDoneButton.setOnClickListener { exitReorderMode() }
-        binding.moreButton.setOnClickListener { showMoreMenu(it) }
+        // ゴミ箱アイコン (旧 ⋮ メニュー): ゴミ箱を直接開く
+        binding.trashButton.setOnClickListener {
+            startActivity(Intent(this, TrashActivity::class.java))
+        }
 
         tagFilterBinder = TagFilterRowBinder(
             container = binding.tagFilterRow,
@@ -183,7 +214,6 @@ class MainActivity : ThemedActivity() {
             override fun handleOnBackPressed() {
                 when {
                     isMultiSelectMode -> exitMultiSelectMode()
-                    isReordering -> exitReorderMode()
                     else -> {
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
@@ -221,6 +251,8 @@ class MainActivity : ThemedActivity() {
     }
 
     private fun refreshList() {
+        // ドラッグ中は Flow 起点の再描画を抑止 (drop で確定する)。
+        if (isDragging) return
         val filtered = when (val sel = currentSelection) {
             TagFilterSelection.All -> allMemos
             TagFilterSelection.Untagged -> allMemos.filter { it.tagId == null }
@@ -228,8 +260,8 @@ class MainActivity : ThemedActivity() {
             TagFilterSelection.Add -> allMemos
         }
         binding.emptyState.visibility =
-            if (filtered.isEmpty() && !isReordering && !isMultiSelectMode) View.VISIBLE else View.GONE
-        memoAdapter.submit(filtered, allTags, isReordering)
+            if (filtered.isEmpty() && !isMultiSelectMode) View.VISIBLE else View.GONE
+        memoAdapter.submit(filtered, allTags)
         memoAdapter.updateMultiSelect(isMultiSelectMode, selectedMemoIds)
         // 削除済みなどで存在しない id を選択集合から自動除去
         if (isMultiSelectMode) {
@@ -245,21 +277,22 @@ class MainActivity : ThemedActivity() {
 
     // === Sort & Reorder ===
 
-    /** ⇅ アイコンで開く並び替え基準ダイアログ。 */
+    /** ⇅ アイコンで開く並び替え基準ダイアログ。カスタムを含む 5 択。 */
     private fun showSortDialog() {
         val labels = arrayOf(
             getString(R.string.sort_updated),
             getString(R.string.sort_created),
             getString(R.string.sort_title),
             getString(R.string.sort_priority),
+            getString(R.string.sort_custom),
         )
         val modes = arrayOf(
             ListSortMode.UPDATED,
             ListSortMode.CREATED,
             ListSortMode.TITLE,
             ListSortMode.PRIORITY,
+            ListSortMode.CUSTOM,
         )
-        // CUSTOM のときはどれもチェックされない (-1)
         val currentIdx = modes.indexOf(settings.listSortMode)
         AlertDialog.Builder(this)
             .setTitle(R.string.sort_dialog_title)
@@ -275,56 +308,41 @@ class MainActivity : ThemedActivity() {
         sortModeFlow.value = mode  // flatMapLatest が即座に観測対象を切替
     }
 
-    /** ⋮「カスタム並び替え」: ドラッグ並び替え UI に入る。listSortMode = CUSTOM に切り替え。 */
-    private fun enterReorderMode() {
-        if (settings.listSortMode != ListSortMode.CUSTOM) {
-            applySortMode(ListSortMode.CUSTOM)
+    /**
+     * ハンドルでのドラッグ確定時。並び替え後の並びを「カスタム順」として保存し、
+     * 並び順を自動でカスタムに切り替える (現状がカスタム以外なら)。
+     * フィルタ中でも崩れないよう、表示外メモの位置は保ったまま表示メモだけ新順序で差し込む。
+     */
+    private fun onDragEnded() {
+        isDragging = false
+        memoAdapter.setDragging(false)
+        val visibleOrder = memoAdapter.orderedIds()
+        val visibleSet = visibleOrder.toSet()
+        var vi = 0
+        val fullOrder = allMemos.map { it.id }.map { id ->
+            if (id in visibleSet) visibleOrder[vi++] else id
         }
-        isReordering = true
-        savedSelectionBeforeSort = currentSelection
-        currentSelection = TagFilterSelection.All
-        binding.sortButton.visibility = View.GONE
-        binding.searchButton.visibility = View.GONE
-        binding.moreButton.visibility = View.GONE
-        binding.sortDoneButton.visibility = View.VISIBLE
-        binding.tagFilterScroll.visibility = View.GONE
-        binding.fabContainer.visibility = View.GONE
-        refreshList()
+        lifecycleScope.launch {
+            memoRepo.applyManualOrder(fullOrder)
+            if (settings.listSortMode != ListSortMode.CUSTOM) {
+                applySortMode(ListSortMode.CUSTOM)
+            }
+        }
     }
 
-    private fun exitReorderMode() {
-        isReordering = false
-        savedSelectionBeforeSort?.let { currentSelection = it }
-        savedSelectionBeforeSort = null
-        binding.sortButton.visibility = View.VISIBLE
-        binding.searchButton.visibility = View.VISIBLE
-        binding.moreButton.visibility = View.VISIBLE
-        binding.sortDoneButton.visibility = View.GONE
-        binding.tagFilterScroll.visibility = View.VISIBLE
-        binding.fabContainer.visibility = View.VISIBLE
-        tagFilterBinder.bind(allTags, currentSelection)
-        refreshList()
-    }
-
-    private fun commitManualOrder() {
-        val orderedIds = memoAdapter.currentOrderedIds()
-        lifecycleScope.launch { memoRepo.applyManualOrder(orderedIds) }
+    /** 左右スワイプ → 即ゴミ箱へ。直後に Snackbar で「元に戻す」。 */
+    private fun swipeDelete(memo: Memo) {
+        lifecycleScope.launch {
+            memoRepo.moveToTrash(memo.id)
+            Snackbar.make(binding.root, R.string.swipe_deleted, Snackbar.LENGTH_LONG)
+                .setAction(R.string.action_undo) {
+                    lifecycleScope.launch { memoRepo.restoreFromTrash(memo.id) }
+                }
+                .show()
+        }
     }
 
     // === Menus ===
-
-    private fun showMoreMenu(anchor: View) {
-        PopupMenu(this, anchor).apply {
-            menuInflater.inflate(R.menu.main_more, menu)
-            setOnMenuItemClickListener { item ->
-                when (item.itemId) {
-                    R.id.action_custom_sort -> enterReorderMode()
-                    R.id.action_show_trash -> startActivity(Intent(this@MainActivity, TrashActivity::class.java))
-                }
-                true
-            }
-        }.show()
-    }
 
     // 旧長押しコンテキストメニュー (showMemoContextMenu / confirmDeleteMemo / duplicateMemo /
     //   showTagSheetForMemo / toggleProtect) は廃止。長押し → 複数選択モード経由のバルク操作に統合。
@@ -345,7 +363,6 @@ class MainActivity : ThemedActivity() {
     // === Open / Create ===
 
     private fun openMemo(memo: Memo) {
-        if (isReordering) return
         val intent = when (memo.type) {
             MemoType.TEXT -> Intent(this, EditMemoActivity::class.java)
             MemoType.CHECKLIST -> Intent(this, EditChecklistActivity::class.java)
@@ -357,7 +374,6 @@ class MainActivity : ThemedActivity() {
 
     /** タップ時のディスパッチ: 複数選択中なら toggle、通常なら開く。 */
     private fun handleMemoClick(memo: Memo) {
-        if (isReordering) return
         if (isMultiSelectMode) {
             toggleSelection(memo.id)
         } else {
@@ -367,7 +383,6 @@ class MainActivity : ThemedActivity() {
 
     /** 長押し: 通常モードなら複数選択を開始してその id を選択状態に。 */
     private fun handleMemoLongClick(memo: Memo, anchor: View) {
-        if (isReordering) return
         if (!isMultiSelectMode) {
             enterMultiSelectMode(memo.id)
         } else {

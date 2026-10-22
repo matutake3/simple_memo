@@ -32,7 +32,6 @@ class MemoListAdapter(
     private val onDragStart: (RecyclerView.ViewHolder) -> Unit,
 ) : ListAdapter<Memo, MemoListAdapter.VH>(DIFF) {
 
-    private var sortMode: Boolean = false
     private var tagsById: Map<Long, Tag> = emptyMap()
     private val itemsCache: MutableList<Memo> = mutableListOf()
     /** 複数選択モード中かつ選択中の id 集合。MainActivity から submit 時に渡る。 */
@@ -41,8 +40,8 @@ class MemoListAdapter(
     /** タグ先頭文字ミニチップを表示するか (AppSettings.showTagInitialOnCard より MainActivity が反映)。 */
     private var showTagInitial: Boolean = false
 
-    /** 並び替えモード中の挙動: 一時的にローカル list を入れ替えてレンダ。 */
-    private var workingList: MutableList<Memo>? = null
+    /** ハンドルでのドラッグ実行中フラグ。中は Flow 起点の submit を無視する。 */
+    private var draggingActive: Boolean = false
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val binding = ItemMemoCardBinding.inflate(LayoutInflater.from(parent.context), parent, false)
@@ -50,10 +49,10 @@ class MemoListAdapter(
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
-        val memo = currentDisplayedAt(position)
+        val memo = getItem(position)
         val isSelected = multiSelectMode && memo.id in selectedIds
         val tag = memo.tagId?.let { tagsById[it] }
-        holder.bind(memo, sortMode, multiSelectMode, isSelected, showTagInitial, tag, onMemoClick, onMemoLongClick)
+        holder.bind(memo, multiSelectMode, isSelected, showTagInitial, tag, onMemoClick, onMemoLongClick)
     }
 
     fun setShowTagInitial(enabled: Boolean) {
@@ -63,20 +62,21 @@ class MemoListAdapter(
         }
     }
 
-    override fun getItemCount(): Int = workingList?.size ?: super.getItemCount()
-
-    fun submit(memos: List<Memo>, tags: List<Tag>, sortMode: Boolean) {
-        this.sortMode = sortMode
+    fun submit(memos: List<Memo>, tags: List<Tag>) {
+        // ドラッグ中は Flow 起点の更新を無視 (ドラッグ side が itemsCache を所有)。
+        if (draggingActive) return
         this.tagsById = tags.associateBy { it.id }
         itemsCache.clear()
         itemsCache.addAll(memos)
-        if (sortMode) {
-            workingList = itemsCache.toMutableList()
-            notifyDataSetChanged()
-        } else {
-            workingList = null
-            submitList(itemsCache.toList())
-        }
+        submitList(itemsCache.toList())
+    }
+
+    /**
+     * ドラッグの開始/終了フラグ。終了後は MainActivity が新順序を保存し、
+     * Flow が CUSTOM 順で再 submit する (同順なので差分なし)。
+     */
+    fun setDragging(active: Boolean) {
+        draggingActive = active
     }
 
     /**
@@ -94,19 +94,21 @@ class MemoListAdapter(
         if (changed) notifyDataSetChanged()
     }
 
+    /** ドラッグ中の move。itemsCache を更新して submitList で内部リストを同期。 */
     fun moveItem(from: Int, to: Int) {
-        val list = workingList ?: return
-        val item = list.removeAt(from)
-        list.add(to, item)
-        notifyItemMoved(from, to)
+        if (from !in itemsCache.indices || to !in itemsCache.indices) return
+        itemsCache.add(to, itemsCache.removeAt(from))
+        submitList(itemsCache.toList())
     }
 
-    fun currentOrderedIds(): List<Long> = (workingList ?: itemsCache).map { it.id }
+    /** ドラッグ確定時の現在の並び (id 列)。 */
+    fun orderedIds(): List<Long> = itemsCache.map { it.id }
 
     fun currentVisibleIds(): List<Long> = itemsCache.map { it.id }
 
-    private fun currentDisplayedAt(position: Int): Memo =
-        workingList?.get(position) ?: getItem(position)
+    /** position の Memo を返す。範囲外は null。 */
+    fun memoAt(position: Int): Memo? =
+        if (position in 0 until currentList.size) getItem(position) else null
 
     class VH(
         private val binding: ItemMemoCardBinding,
@@ -116,7 +118,6 @@ class MemoListAdapter(
         @Suppress("ClickableViewAccessibility")
         fun bind(
             memo: Memo,
-            sortMode: Boolean,
             multiSelectMode: Boolean,
             isSelected: Boolean,
             showTagInitial: Boolean,
@@ -208,24 +209,23 @@ class MemoListAdapter(
                 binding.priorityStars.visibility = View.GONE
             }
 
-            // drag handle
-            if (sortMode) {
+            // ドラッグハンドル: 複数選択中以外は常時表示。ハンドルからのみドラッグ開始。
+            // (専用「並び替えモード」は廃止。ドラッグで並べ替えると自動でカスタム順に切替・保存)
+            if (!multiSelectMode) {
                 binding.dragHandle.visibility = View.VISIBLE
-                binding.dragHandle.imageTintList = ColorStateList.valueOf(derived)
+                binding.dragHandle.imageTintList = ColorStateList.valueOf(iconTint)
                 binding.dragHandle.setOnTouchListener { _, ev ->
                     if (ev.action == MotionEvent.ACTION_DOWN) {
                         onDragStart(this)
                         true
                     } else false
                 }
-                binding.root.setOnClickListener(null)
-                binding.root.setOnLongClickListener(null)
             } else {
                 binding.dragHandle.visibility = View.GONE
                 binding.dragHandle.setOnTouchListener(null)
-                binding.root.setOnClickListener { onClick(memo) }
-                binding.root.setOnLongClickListener { onLongClick(memo, it); true }
             }
+            binding.root.setOnClickListener { onClick(memo) }
+            binding.root.setOnLongClickListener { onLongClick(memo, it); true }
         }
 
         /**

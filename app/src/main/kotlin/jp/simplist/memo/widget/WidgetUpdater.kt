@@ -211,6 +211,37 @@ object WidgetUpdater {
     }
 
     /**
+     * タイトル未入力でヘッダー行を隠すときの背景 (本文の淡色 + 全角丸)。
+     * root と body の両方に適用する。スタイリッシュは角丸 0dp なので body と同一 drawable を流用。
+     */
+    @DrawableRes
+    fun bodyOnlyBackgroundDrawable(context: Context, colorId: Int): Int =
+        if (isStylish(context)) bodyStylish(colorId) else bodyOnlyStandard(colorId)
+
+    @DrawableRes
+    private fun bodyOnlyStandard(colorId: Int): Int = when (colorId) {
+        1 -> R.drawable.bg_widget_body_only_1
+        2 -> R.drawable.bg_widget_body_only_2
+        3 -> R.drawable.bg_widget_body_only_3
+        4 -> R.drawable.bg_widget_body_only_4
+        5 -> R.drawable.bg_widget_body_only_5
+        6 -> R.drawable.bg_widget_body_only_6
+        7 -> R.drawable.bg_widget_body_only_7
+        8 -> R.drawable.bg_widget_body_only_8
+        9 -> R.drawable.bg_widget_body_only_9
+        10 -> R.drawable.bg_widget_body_only_10
+        11 -> R.drawable.bg_widget_body_only_11
+        12 -> R.drawable.bg_widget_body_only_12
+        13 -> R.drawable.bg_widget_body_only_13
+        14 -> R.drawable.bg_widget_body_only_14
+        15 -> R.drawable.bg_widget_body_only_15
+        16 -> R.drawable.bg_widget_body_only_16
+        17 -> R.drawable.bg_widget_body_only_17
+        18 -> R.drawable.bg_widget_body_only_18
+        else -> R.drawable.bg_widget_body_only_default
+    }
+
+    /**
      * すべての配置済みウィジェットを再描画する。スタイル切替時の一括反映用。
      */
     fun refreshAll(context: Context) {

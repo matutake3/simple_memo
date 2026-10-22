@@ -40,6 +40,7 @@ class ChecklistItemAdapter(
     private val onEnterPressed: (ChecklistItem) -> Unit,
     private val onBackspaceOnEmpty: (ChecklistItem) -> Unit,
     private val onDragStart: (RecyclerView.ViewHolder) -> Unit,
+    private val onMultilinePaste: (ChecklistItem, CharSequence) -> Boolean,
     private val canEdit: Boolean,
 ) : RecyclerView.Adapter<ChecklistItemAdapter.VH>() {
 
@@ -66,7 +67,7 @@ class ChecklistItemAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = workingList[position]
-        holder.bind(item, canEdit, memoCardColor, onChecked, onTextChanged, onEnterPressed, onBackspaceOnEmpty, onDragStart)
+        holder.bind(item, canEdit, memoCardColor, onChecked, onTextChanged, onEnterPressed, onBackspaceOnEmpty, onDragStart, onMultilinePaste)
         if (pendingFocusId == item.id) {
             pendingFocusId = null
             holder.requestFocusOnEdit()
@@ -193,6 +194,7 @@ class ChecklistItemAdapter(
             onEnterPressed: (ChecklistItem) -> Unit,
             onBackspaceOnEmpty: (ChecklistItem) -> Unit,
             onDragStart: (RecyclerView.ViewHolder) -> Unit,
+            onMultilinePaste: (ChecklistItem, CharSequence) -> Boolean,
         ) {
             current = item
 
@@ -253,6 +255,12 @@ class ChecklistItemAdapter(
                     onBackspaceOnEmpty(cur)
                     true
                 } else false
+            }
+
+            // 複数行ペースト → 行ごとに項目分割
+            binding.itemEdit.onMultilinePaste = onMultilinePaste@{ raw ->
+                val cur = current
+                if (cur != null && canEdit) onMultilinePaste(cur, raw) else false
             }
 
             // ドラッグハンドル

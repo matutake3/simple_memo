@@ -108,7 +108,8 @@ app/src/main/res/
 ├── font/                             inter_light / inter_regular / inter_medium (Downloadable Fonts)
 ├── drawable/                         アイコン + bg shape (角丸あり、本アプリ固有の例外)
 ├── menu/                             main_more / memo_context / trash_more
-├── mipmap-*/                         ic_launcher (simple_lock から流用、ユーザーの指定画像で再生成予定)
+├── mipmap-*/                         ic_launcher (レガシー) + ic_launcher_foreground (adaptive 前景、branding/make_adaptive_icon.py で生成)
+├── mipmap-anydpi-v26/                adaptive icon XML (背景クリーム + 前景ラスタ + monochrome 紙グリフ)。これが無いと Pixel 系で白枠付き縮小アイコンになる
 └── xml/
     ├── backup_rules.xml              memos.db / trial_state / purchase_state / onboarding / app_settings 包含
     └── data_extraction_rules.xml     API 31+ 同等
@@ -189,6 +190,13 @@ JSON は `application/json`、TXT は `text/plain`。OpenDocument 側は複数 M
 本アプリのみ角丸を採用 (リファレンス画像準拠)。
 カード 16dp / TagChip / FAB / PillButton / 検索バーはピル形状。
 他の Simplist アプリには逆流入させない。
+
+### 7b. 保存後の副作用は lifecycleScope で取りこぼす (実機 race)
+編集画面の保存は debounce + onPause で `lifecycleScope` 実行。「DB 書き込み → ウィジェット/通知
+broadcast」の 2 段のうち、入力直後にホームへ抜けると Activity 破棄で scope がキャンセルされ、
+**保存は完了するが broadcast 手前で中断**する (タイトル付けたのにウィジェット未更新=Pixel 実機で再現)。
+対策: `MemoRepository.guarded` = `withContext(NonCancellable)` で書き込み+broadcast を一体化。
+全 broadcast 系 write メソッドに適用済み。workspace memory `feedback_lifecycle_scope_side_effects.md`。
 
 ### 7. プライバシーロックの session
 `PrivacyLockController.guard` は `lastUnlockedAt` から 24h 以内なら認証スキップ。

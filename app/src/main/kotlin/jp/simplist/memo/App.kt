@@ -28,6 +28,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        jp.simplist.memo.update.UpdateCheckWorker.schedule(this)
         TrialManager.initialize(this)
         createChecklistChannel()
         createTrialExpiredChannel()

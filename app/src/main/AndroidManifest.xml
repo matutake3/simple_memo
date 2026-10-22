@@ -100,6 +100,32 @@
             android:exported="false" />
 
         <activity
+            android:name=".ai.PromptBuilderActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- ============================================================
+             共有受信 (外部アプリ / Gemini からのテキストをリスト取り込み)
+             自前 UI を持たない透過トランポリン。内容をパースして
+             EditChecklistActivity に引き渡すだけ (EditChecklistActivity は
+             exported=false を維持)。
+             ============================================================ -->
+        <activity
+            android:name=".share.ShareReceiverActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:label="@string/share_target_label">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".ui.UsageGuideActivity"
             android:exported="false"
             android:parentActivityName=".ui.SettingsActivity" />

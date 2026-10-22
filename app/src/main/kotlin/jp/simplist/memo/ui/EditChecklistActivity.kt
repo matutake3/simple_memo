@@ -7,6 +7,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ItemTouchHelper
@@ -20,6 +21,7 @@ import jp.simplist.memo.data.MemoRepository
 import jp.simplist.memo.data.MemoType
 import jp.simplist.memo.data.TemplateRepository
 import jp.simplist.memo.databinding.ActivityEditChecklistBinding
+import jp.simplist.memo.share.SharedTextParser
 import jp.simplist.memo.trial.TrialManager
 import jp.simplist.memo.ui.adapters.ChecklistItemAdapter
 import jp.simplist.memo.ui.dialogs.ColorPickerBottomSheet
@@ -81,20 +83,34 @@ class EditChecklistActivity : ThemedActivity() {
         val templateId = intent.getLongExtra(EditMemoActivity.EXTRA_TEMPLATE_ID, 0L)
         val initialTagId = if (intent.hasExtra(EditMemoActivity.EXTRA_INITIAL_TAG_ID))
             intent.getLongExtra(EditMemoActivity.EXTRA_INITIAL_TAG_ID, -1L) else null
+        // 外部アプリ (Gemini 等) からの共有取り込み内容 (ShareReceiverActivity 経由)。
+        val sharedTitle = intent.getStringExtra(EXTRA_SHARED_TITLE)
+        val sharedItems = intent.getStringArrayListExtra(EXTRA_SHARED_ITEMS)
 
         wireToolbar()
         wireBottom()
         wireWatchers()
         setupRecycler()
 
+        // システムの戻る: ← ボタンと同じく、タスク先頭ならホームへ寄ってから閉じる。
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { leaveScreen() }
+        })
+
         lifecycleScope.launch {
             if (isNewMemo) {
                 // 新規リストはタイトル / 項目が入るまで DB に書かない。
-                val (initTitle, items) = if (templateId > 0L) {
-                    val tpl = TemplateRepository.get(this@EditChecklistActivity).getById(templateId)
-                    val title = tpl?.title?.takeIf { it.isNotBlank() } ?: tpl?.name
-                    title to (tpl?.items() ?: emptyList())
-                } else (null to emptyList())
+                val (initTitle, items) = when {
+                    // 共有取り込み: パース済みの title + 項目をそのまま seed。
+                    !sharedItems.isNullOrEmpty() ->
+                        sharedTitle?.takeIf { it.isNotBlank() } to sharedItems.toList()
+                    templateId > 0L -> {
+                        val tpl = TemplateRepository.get(this@EditChecklistActivity).getById(templateId)
+                        val title = tpl?.title?.takeIf { it.isNotBlank() } ?: tpl?.name
+                        title to (tpl?.items() ?: emptyList())
+                    }
+                    else -> null to emptyList<String>()
+                }
                 memo = Memo(
                     type = MemoType.CHECKLIST,
                     title = initTitle,
@@ -136,8 +152,9 @@ class EditChecklistActivity : ThemedActivity() {
 
         if (!canEdit) {
             binding.titleEdit.isEnabled = false
-        } else if (isNewMemo) {
-            // 新規リストはタイトルにフォーカス + IME 自動表示
+        } else if (isNewMemo && sharedItems.isNullOrEmpty()) {
+            // 通常の新規のみタイトルにフォーカス + IME 自動表示。
+            // 共有取り込み時は内容確認が主目的なので IME は出さない。
             binding.titleEdit.requestFocus()
             binding.titleEdit.post {
                 val imm = getSystemService(InputMethodManager::class.java)
@@ -167,6 +184,7 @@ class EditChecklistActivity : ThemedActivity() {
             onEnterPressed = { item -> handleItemEnter(item) },
             onBackspaceOnEmpty = { item -> handleItemBackspaceEmpty(item) },
             onDragStart = { vh -> itemTouchHelper.startDrag(vh) },
+            onMultilinePaste = { item, raw -> handleItemMultilinePaste(item, raw) },
             canEdit = canEdit,
         )
         binding.itemList.layoutManager = LinearLayoutManager(this)
@@ -229,7 +247,7 @@ class EditChecklistActivity : ThemedActivity() {
     }
 
     private fun wireToolbar() {
-        binding.backButton.setOnClickListener { commitTitleNow(); finish() }
+        binding.backButton.setOnClickListener { leaveScreen() }
         binding.colorButton.setOnClickListener {
             if (!ensureCanEdit()) return@setOnClickListener
             ColorPickerBottomSheet.show(supportFragmentManager, memo?.color ?: 0) { picked ->
@@ -326,6 +344,8 @@ class EditChecklistActivity : ThemedActivity() {
                 } else false
             } else false
         }
+        // タイトルへの複数行ペースト → 先頭行をタイトル、残りを項目に分割
+        binding.titleEdit.onMultilinePaste = { raw -> handleTitleMultilinePaste(raw) }
     }
 
     private fun handleTitleEnter() {
@@ -510,14 +530,81 @@ class EditChecklistActivity : ThemedActivity() {
         }
     }
 
+    /**
+     * 項目欄への複数行ペースト。行ごとに分割し、対象項目の直後に挿入する。
+     * 対象が空欄なら先頭行をそこに流用。単一行なら false を返して通常ペーストに任せる。
+     */
+    private fun handleItemMultilinePaste(target: ChecklistItem, raw: CharSequence): Boolean {
+        if (!canEdit) return false
+        val lines = SharedTextParser.splitItems(raw.toString())
+        if (lines.size <= 1) return false
+        lifecycleScope.launch {
+            ensureMemoInserted()
+            if (memoId == 0L) return@launch
+            val all = repo.getChecklistItems(memoId).sortedBy { it.sortOrder }
+            val targetInDb = all.firstOrNull { it.id == target.id }
+            val anchorOrder = targetInDb?.sortOrder ?: (all.maxOfOrNull { it.sortOrder } ?: -1)
+            val reuseTarget = targetInDb != null && targetInDb.text.isBlank()
+            val firstForTarget = if (reuseTarget) lines.first() else null
+            val toInsert = if (reuseTarget) lines.drop(1) else lines
+            // 対象の直後に toInsert.size 件分の空席を作る (後続項目の sortOrder をずらす)
+            if (toInsert.isNotEmpty()) {
+                val bump = all.filter { it.sortOrder > anchorOrder }
+                for (b in bump) repo.updateChecklistItem(b.copy(sortOrder = b.sortOrder + toInsert.size))
+            }
+            if (firstForTarget != null && targetInDb != null) {
+                repo.updateChecklistItem(targetInDb.copy(text = firstForTarget))
+            }
+            if (toInsert.isNotEmpty()) {
+                val seeded = toInsert.mapIndexed { i, t ->
+                    ChecklistItem(memoId = memoId, text = t, sortOrder = anchorOrder + 1 + i)
+                }
+                val ids = repo.insertChecklistItems(seeded)
+                ids.lastOrNull()?.let { adapter.requestFocusForItem(it) }
+            }
+        }
+        return true
+    }
+
+    /**
+     * タイトルへの複数行ペースト。先頭行をタイトル、残りを項目として末尾に追加する。
+     * 単一行なら false を返して通常ペーストに任せる。
+     */
+    private fun handleTitleMultilinePaste(raw: CharSequence): Boolean {
+        if (!canEdit) return false
+        val lines = SharedTextParser.splitItems(raw.toString())
+        if (lines.size <= 1) return false
+        val titleLine = lines.first()
+        val itemLines = lines.drop(1)
+        binding.titleEdit.setText(titleLine)
+        binding.titleEdit.setSelection(titleLine.length)
+        saveJob?.cancel() // debounce 保存をキャンセルし、下で確定保存する
+        lifecycleScope.launch {
+            memo = (memo ?: Memo(type = MemoType.CHECKLIST)).copy(title = titleLine)
+            if (memoId == 0L) ensureMemoInserted() else repo.updateMemo(memo!!)
+            if (memoId == 0L) return@launch
+            val existing = repo.getChecklistItems(memoId)
+            val start = (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1
+            val seeded = itemLines.mapIndexed { i, t ->
+                ChecklistItem(memoId = memoId, text = t, sortOrder = start + i)
+            }
+            if (seeded.isNotEmpty()) repo.insertChecklistItems(seeded)
+        }
+        return true
+    }
+
     private fun renderMemo(m: Memo) {
         if (binding.titleEdit.text.toString() != (m.title ?: "")) {
             binding.titleEdit.setText(m.title ?: "")
         }
-        // タイトルブロック (画面端まで広がる FrameLayout) に色を載せる。
+        // ウィジェットと同じ 2 段構成: タイトル = フルカラー / 本文 = 同系の淡色。
+        // 色なし (0) のときは本文も paper 同色のまま。
         // EditText 自身の背景は @null のまま (XML 定義どおり)。
         val cardColor = MemoColorUtils.resolve(this, m.color)
         binding.titleBlock.setBackgroundColor(cardColor)
+        binding.bodyBlock.setBackgroundColor(
+            if (m.color == 0) cardColor else MemoColorUtils.lightenForBody(cardColor),
+        )
         // 各チェックボックスの縁取り / チェック色も同色に追従させる
         adapter.setMemoCardColor(cardColor)
         binding.priorityButton.setImageResource(
@@ -541,6 +628,18 @@ class EditChecklistActivity : ThemedActivity() {
         val title = binding.titleEdit.text?.toString()?.takeIf { it.isNotEmpty() }
         if (current.title == title) return
         saveImmediate(current.copy(title = title))
+    }
+
+    /**
+     * ← / 戻る共通の離脱処理。ウィジェットから直接開いた場合この画面がタスク先頭になり、
+     * そのまま finish するとアプリごと閉じてしまう。タスク先頭なら MainActivity へ寄せてから閉じる。
+     */
+    private fun leaveScreen() {
+        commitTitleNow()
+        if (isTaskRoot) {
+            startActivity(Intent(this, MainActivity::class.java))
+        }
+        finish()
     }
 
     private fun saveImmediate(updated: Memo) {
@@ -593,5 +692,12 @@ class EditChecklistActivity : ThemedActivity() {
             lifecycleScope.launch { repo.deletePermanently(id) }
         }
         return true
+    }
+
+    companion object {
+        /** 共有取り込み時のタイトル (ShareReceiverActivity が設定)。 */
+        const val EXTRA_SHARED_TITLE = "sharedTitle"
+        /** 共有取り込み時の項目リスト (ArrayList<String>)。 */
+        const val EXTRA_SHARED_ITEMS = "sharedItems"
     }
 }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+      Foreground: branding/source.png を 82% に縮小しエッジ延長で 108dp 化した
+      ラスタ (mipmap-{density}/ic_launcher_foreground.png)。
+      branding/make_adaptive_icon.py で再生成できる。
+      Background: source のエッジ平均から取ったクリーム。前景が全面不透明なので
+      パララックス時の縁にしか出ない。
+      Monochrome: themed icon 用の紙グリフ (ic_note 形状)。
+    -->
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>

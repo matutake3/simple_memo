@@ -73,7 +73,11 @@
     <string name="sort_created">作成日順</string>
     <string name="sort_title">名前順</string>
     <string name="sort_priority">重要度順</string>
+    <string name="sort_custom">カスタム</string>
     <string name="action_custom_sort">カスタム並び替え</string>
+    <!-- 左右スワイプ削除 -->
+    <string name="swipe_deleted">ゴミ箱に移動しました</string>
+    <string name="action_undo">元に戻す</string>
 
     <!-- Edit memo / checklist -->
     <string name="hint_title">タイトル（任意）</string>
@@ -224,8 +228,44 @@
     <string name="share_checklist_checked">☑</string>
     <string name="share_checklist_unchecked">□</string>
 
+    <!-- Share receive (外部アプリ / Gemini からの取り込み) -->
+    <string name="share_target_label">リストとして取り込む</string>
+    <string name="share_empty">取り込めるテキストがありませんでした</string>
+
+    <!-- AI プロンプト下書き画面 -->
+    <string name="title_prompt_builder">AIでリストを作る</string>
+    <string name="action_ai_create">AIでリストを作る</string>
+    <string name="prompt_builder_help">テンプレを選んで内容を調整 → 「プロンプトをコピー」して Gemini などに貼り付け → 返ってきた答えをコピーしてこの画面に戻ると、リストに取り込めます。</string>
+    <string name="prompt_builder_step1">1. テンプレを選ぶ（＋追加で自作・長押しで編集／削除）</string>
+    <string name="prompt_builder_step2">2. 内容を調整（穴埋め）</string>
+    <string name="prompt_builder_copy">プロンプトをコピー</string>
+    <string name="prompt_builder_import">クリップボードから取り込む</string>
+    <string name="prompt_builder_copied">コピーしました。Geminiなどに貼り付けてください</string>
+    <string name="prompt_import_none">クリップボードに取り込めるテキストがありません</string>
+    <string name="prompt_import_confirm_title">取り込みますか？</string>
+    <string name="action_import">取り込む</string>
+    <!-- 自作プロンプトテンプレ -->
+    <string name="prompt_tpl_add_chip">＋ 追加</string>
+    <string name="prompt_tpl_add_title">テンプレを追加</string>
+    <string name="prompt_tpl_edit_title">テンプレを編集</string>
+    <string name="prompt_tpl_name_hint">テンプレ名（例: 夕飯の買い物）</string>
+    <string name="prompt_tpl_body_hint">プロンプト本文</string>
+    <string name="prompt_tpl_name_required">テンプレ名を入力してください</string>
+    <string name="prompt_tpl_body_required">プロンプト本文を入力してください</string>
+    <string name="prompt_tpl_delete_confirm">「%1$s」を削除しますか？</string>
+
     <!-- Misc -->
     <string name="contact_email" translatable="false">info@morphyca.com</string>
     <string name="privacy_policy_url" translatable="false">https://morphyca.com/products/simple-memo/privacy/</string>
     <string name="tokushoho_url" translatable="false">https://morphyca.com/legal/tokushoho/</string>
+    <!-- Billing feedback (2026-10-21) -->
+    <string name="billing_connecting">Google Play に接続しています…</string>
+    <string name="billing_unavailable">Google Play に接続できませんでした。通信状態を確認して、もう一度お試しください。</string>
+    <string name="restore_done">購入を復元しました。</string>
+    <string name="restore_none">この Google アカウントでの購入は見つかりませんでした。</string>
+    <!-- Update notice (2026-10-21) -->
+    <string name="notif_channel_update">アプリの更新</string>
+    <string name="notif_channel_update_desc">Google Play に新しいバージョンがあるときのお知らせ</string>
+    <string name="notif_update_available_title">更新があります</string>
+    <string name="notif_update_available_body_fmt">%1$s の新しいバージョンがあります。タップして Google Play で更新してください。</string>
 </resources>

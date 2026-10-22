@@ -10,6 +10,8 @@
     android:minHeight="32dp"
     android:orientation="horizontal"
     android:gravity="center_vertical"
+    android:paddingStart="6dp"
+    android:paddingEnd="6dp"
     android:paddingTop="3dp"
     android:paddingBottom="3dp">
 
@@ -21,11 +23,15 @@
         android:src="@drawable/ic_check_box"
         android:contentDescription="@null" />
 
+    <!--
+      テキストは wrap_content。短い項目では右側に itemRoot の空白が残り、そこを
+      タップすると (itemRoot の fillInIntent = 編集画面を開く) になる。
+      長い項目は利用可能幅まで伸びて末尾省略され、右側の空白は無くなる。
+    -->
     <TextView
         android:id="@+id/itemText"
-        android:layout_width="0dp"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
         android:layout_marginStart="8dp"
         android:textSize="12sp"
         android:fontFamily="@font/inter_regular"

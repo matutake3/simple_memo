@@ -32,7 +32,7 @@
         android:paddingTop="16dp"
         android:paddingBottom="16dp">
 
-        <EditText
+        <jp.simplist.memo.ui.adapters.BackspaceAwareEditText
             android:id="@+id/titleEdit"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -49,91 +49,101 @@
 
     <View style="@style/HairLine" />
 
-    <FrameLayout
+    <!-- 本文ブロック: 項目リスト + 候補チップ + 完了済み削除。
+         メモ色変更時にウィジェット同様の淡色をここへ一括で敷く。 -->
+    <LinearLayout
+        android:id="@+id/bodyBlock"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/itemList"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:clipChildren="false"
-            android:paddingTop="4dp"
-            android:paddingBottom="4dp" />
+        android:layout_weight="1"
+        android:orientation="vertical">
 
         <FrameLayout
-            android:id="@+id/emptyTapZone"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clickable="true"
-            android:focusable="true"
-            android:visibility="gone"
-            android:background="?attr/selectableItemBackground">
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/itemList"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:clipChildren="false"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp" />
+
+            <FrameLayout
+                android:id="@+id/emptyTapZone"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clickable="true"
+                android:focusable="true"
+                android:visibility="gone"
+                android:background="?attr/selectableItemBackground">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:text="タップして項目を追加"
+                    android:textColor="@color/graphite_dim"
+                    android:textSize="14sp"
+                    android:fontFamily="@font/inter_regular" />
+            </FrameLayout>
+        </FrameLayout>
+
+        <!-- 入力候補チップ行: 過去のチェックリスト全体で頻出した項目を表示。
+             タップで末尾追加 / 長押しで「候補から除外」リストへ追加。
+             ChipGroup は内部 FlowLayout で行末折り返しを自動処理。 -->
+        <LinearLayout
+            android:id="@+id/suggestionContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
 
             <TextView
+                android:id="@+id/suggestionLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:text="タップして項目を追加"
-                android:textColor="@color/graphite_dim"
-                android:textSize="14sp"
-                android:fontFamily="@font/inter_regular" />
-        </FrameLayout>
-    </FrameLayout>
+                android:paddingStart="@dimen/screen_padding_horizontal"
+                android:paddingTop="6dp"
+                android:paddingBottom="2dp"
+                android:textSize="11sp"
+                android:textColor="@color/graphite"
+                android:fontFamily="@font/inter_regular"
+                android:text="よく使う項目" />
 
-    <!-- 入力候補チップ行: 過去のチェックリスト全体で頻出した項目を表示。
-         タップで末尾追加 / 長押しで「候補から除外」リストへ追加。
-         ChipGroup は内部 FlowLayout で行末折り返しを自動処理。 -->
-    <LinearLayout
-        android:id="@+id/suggestionContainer"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:visibility="gone">
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/suggestionRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="@dimen/screen_padding_horizontal"
+                android:paddingEnd="@dimen/screen_padding_horizontal"
+                android:paddingTop="2dp"
+                android:paddingBottom="6dp"
+                app:chipSpacingHorizontal="6dp"
+                app:chipSpacingVertical="4dp" />
+        </LinearLayout>
 
+        <!-- 完了済みを削除 (チェックリスト固有)。HairLine の上に中央寄せで配置。 -->
         <TextView
-            android:id="@+id/suggestionLabel"
+            android:id="@+id/deleteCheckedButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:paddingStart="@dimen/screen_padding_horizontal"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="6dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
             android:paddingTop="6dp"
-            android:paddingBottom="2dp"
-            android:textSize="11sp"
-            android:textColor="@color/graphite"
-            android:fontFamily="@font/inter_regular"
-            android:text="よく使う項目" />
-
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/suggestionRow"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingStart="@dimen/screen_padding_horizontal"
-            android:paddingEnd="@dimen/screen_padding_horizontal"
-            android:paddingTop="2dp"
             android:paddingBottom="6dp"
-            app:chipSpacingHorizontal="6dp"
-            app:chipSpacingVertical="4dp" />
+            android:text="@string/delete_completed"
+            android:textColor="@color/accent_sage_dark"
+            android:fontFamily="@font/inter_medium"
+            android:textSize="13sp"
+            android:background="?attr/selectableItemBackground" />
     </LinearLayout>
-
-    <!-- 完了済みを削除 (チェックリスト固有)。HairLine の上に中央寄せで配置。 -->
-    <TextView
-        android:id="@+id/deleteCheckedButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="2dp"
-        android:layout_marginBottom="6dp"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:paddingTop="6dp"
-        android:paddingBottom="6dp"
-        android:text="@string/delete_completed"
-        android:textColor="@color/accent_sage_dark"
-        android:fontFamily="@font/inter_medium"
-        android:textSize="13sp"
-        android:background="?attr/selectableItemBackground" />
 
     <View style="@style/HairLine" />
 

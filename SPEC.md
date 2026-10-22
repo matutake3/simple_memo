@@ -3,7 +3,7 @@
 このドキュメントは Simplist シリーズ第 6 作「シンプルメモ帳＆ToDoリスト」の正本仕様書。
 
 - ビジュアルデザインは別書 `DESIGN_SPEC.md` を真とする
-- シリーズ共通規約は `morphyca-app/simple_alarm/SPEC.md` および workspace memory `simplist_series.md` を参照
+- シリーズ共通規約は `morphyca-app/simple/simple_alarm/SPEC.md` および workspace memory `simplist_series.md` を参照
 - 不具合調査の入り口は `CLAUDE.md`（Phase 1 着手後に作成）
 
 ---

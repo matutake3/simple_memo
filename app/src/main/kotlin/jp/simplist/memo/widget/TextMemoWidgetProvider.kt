@@ -91,22 +91,35 @@ class TextMemoWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(R.id.widgetEmpty, View.GONE)
             // widgetRoot 本体の outline も切替 (Android 12+ ウィジェットホストは widgetRoot の
             // outline で clip するため、ここを更新しないとスタイリッシュでも角丸が残る)。
-            views.setInt(
-                R.id.widgetRoot, "setBackgroundResource",
-                WidgetUpdater.cardBackgroundDrawable(context, memo.color),
-            )
-            // 2 段背景: ヘッダー (フルカラー) + ボディ (淡色)
-            views.setInt(
-                R.id.widgetHeader, "setBackgroundResource",
-                WidgetUpdater.headerBackgroundDrawable(context, memo.color),
-            )
-            views.setInt(
-                R.id.widgetBody, "setBackgroundResource",
-                WidgetUpdater.bodyBackgroundDrawable(context, memo.color),
-            )
-            // タイトル / 本文
-            val title = memo.title?.takeIf { it.isNotBlank() } ?: "(無題のメモ)"
-            views.setTextViewText(R.id.widgetTitle, title)
+            val title = memo.title?.takeIf { it.isNotBlank() }
+            if (title == null) {
+                // タイトル未入力: ヘッダー行ごと非表示にし、淡色 + 全角丸で全面を塗る。
+                views.setViewVisibility(R.id.widgetHeader, View.GONE)
+                views.setInt(
+                    R.id.widgetRoot, "setBackgroundResource",
+                    WidgetUpdater.bodyOnlyBackgroundDrawable(context, memo.color),
+                )
+                views.setInt(
+                    R.id.widgetBody, "setBackgroundResource",
+                    WidgetUpdater.bodyOnlyBackgroundDrawable(context, memo.color),
+                )
+            } else {
+                views.setViewVisibility(R.id.widgetHeader, View.VISIBLE)
+                views.setInt(
+                    R.id.widgetRoot, "setBackgroundResource",
+                    WidgetUpdater.cardBackgroundDrawable(context, memo.color),
+                )
+                // 2 段背景: ヘッダー (フルカラー) + ボディ (淡色)
+                views.setInt(
+                    R.id.widgetHeader, "setBackgroundResource",
+                    WidgetUpdater.headerBackgroundDrawable(context, memo.color),
+                )
+                views.setInt(
+                    R.id.widgetBody, "setBackgroundResource",
+                    WidgetUpdater.bodyBackgroundDrawable(context, memo.color),
+                )
+                views.setTextViewText(R.id.widgetTitle, title)
+            }
             views.setTextViewText(R.id.widgetBodyText, memo.body.orEmpty())
             views.setViewVisibility(
                 R.id.widgetBodyText,

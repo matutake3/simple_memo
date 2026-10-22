@@ -3,7 +3,9 @@ package jp.simplist.memo.data
 import android.content.Context
 import jp.simplist.memo.notification.ChecklistNotificationsManager
 import jp.simplist.memo.widget.WidgetUpdater
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 
 /**
  * Memo / ChecklistItem の薄い Repository。DAO へのアクセスを singleton でまとめる。
@@ -30,6 +32,18 @@ class MemoRepository private constructor(context: Context) {
         WidgetUpdater.notifyMemoDeleted(appContext, memoId)
         ChecklistNotificationsManager.notifyMemoDeleted(appContext, memoId)
     }
+
+    /**
+     * DB 書き込み + ウィジェット/通知への broadcast を NonCancellable で囲む。
+     *
+     * 編集画面は debounce 保存に失敗した分を onPause で保存するが、その保存は
+     * Activity の lifecycleScope で走るため、入力直後にホームへ抜けると
+     * Activity 破棄でスコープがキャンセルされ、DB 保存後・broadcast 手前で中断し得る。
+     * 結果「タイトルは保存されたのにウィジェットが更新されない」(実機 Pixel で再現) を招く。
+     * 書き込みと broadcast を NonCancellable で一体化し、一度入ったら必ず完走させる。
+     */
+    private suspend fun <T> guarded(block: suspend () -> T): T =
+        withContext(NonCancellable) { block() }
 
     /**
      * 項目が新規入力 / 更新されたら、その text が入力候補 blacklist にあれば自動で外す。
@@ -62,19 +76,19 @@ class MemoRepository private constructor(context: Context) {
         checklistDao.getFrequentTexts(limit)
 
     suspend fun insertMemo(memo: Memo): Long = memoDao.insert(memo)
-    suspend fun updateMemo(memo: Memo) {
+    suspend fun updateMemo(memo: Memo) = guarded {
         memoDao.update(memo.copy(updatedAt = System.currentTimeMillis()))
         broadcastChange(memo.id)
     }
-    suspend fun moveToTrash(id: Long) {
+    suspend fun moveToTrash(id: Long) = guarded {
         memoDao.moveToTrash(id)
         broadcastDelete(id)
     }
-    suspend fun restoreFromTrash(id: Long) {
+    suspend fun restoreFromTrash(id: Long) = guarded {
         memoDao.restore(id)
         broadcastChange(id)
     }
-    suspend fun deletePermanently(id: Long) {
+    suspend fun deletePermanently(id: Long) = guarded {
         memoDao.deletePermanently(id)
         broadcastDelete(id)
     }
@@ -90,38 +104,38 @@ class MemoRepository private constructor(context: Context) {
     suspend fun clearManualOrders() = memoDao.clearSortOrders()
     suspend fun clearTagFromMemos(tagId: Long) = memoDao.clearTagFromMemos(tagId)
 
-    suspend fun insertChecklistItem(item: ChecklistItem): Long {
+    suspend fun insertChecklistItem(item: ChecklistItem): Long = guarded {
         val id = checklistDao.insert(item)
         unblacklistIfPresent(item.text)
         broadcastChange(item.memoId)
-        return id
+        id
     }
-    suspend fun insertChecklistItems(items: List<ChecklistItem>): List<Long> {
+    suspend fun insertChecklistItems(items: List<ChecklistItem>): List<Long> = guarded {
         val ids = checklistDao.insertAll(items)
         items.forEach { unblacklistIfPresent(it.text) }
         items.firstOrNull()?.let { broadcastChange(it.memoId) }
-        return ids
+        ids
     }
-    suspend fun updateChecklistItem(item: ChecklistItem) {
+    suspend fun updateChecklistItem(item: ChecklistItem) = guarded {
         checklistDao.update(item)
         unblacklistIfPresent(item.text)
         broadcastChange(item.memoId)
     }
-    suspend fun deleteChecklistItem(id: Long) {
+    suspend fun deleteChecklistItem(id: Long) = guarded {
         val memoId = checklistDao.getMemoIdFor(id)
         checklistDao.deleteById(id)
         memoId?.let { broadcastChange(it) }
     }
-    suspend fun deleteCheckedItems(memoId: Long) {
+    suspend fun deleteCheckedItems(memoId: Long) = guarded {
         checklistDao.deleteCheckedFor(memoId)
         broadcastChange(memoId)
     }
-    suspend fun setItemChecked(id: Long, checked: Boolean) {
+    suspend fun setItemChecked(id: Long, checked: Boolean) = guarded {
         checklistDao.setChecked(id, checked)
         // memoId はこの API のシグネチャに無いので逆引き。widget / 通知の即時反映に必要。
         checklistDao.getMemoIdFor(id)?.let { broadcastChange(it) }
     }
-    suspend fun replaceChecklistItems(memoId: Long, items: List<ChecklistItem>) {
+    suspend fun replaceChecklistItems(memoId: Long, items: List<ChecklistItem>) = guarded {
         checklistDao.replaceForMemo(memoId, items)
         items.forEach { unblacklistIfPresent(it.text) }
         broadcastChange(memoId)

@@ -1,6 +1,7 @@
 package jp.simplist.memo.util
 
 import android.content.Context
+import android.graphics.Color
 import androidx.annotation.ColorInt
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
@@ -81,6 +82,15 @@ object MemoColorUtils {
         hsl[1] = 0.55f
         hsl[2] = 0.30f
         return ColorUtils.HSLToColor(hsl)
+    }
+
+    /**
+     * カード色から、本文エリア用の淡色背景を計算 (白と 45:55 ブレンド)。
+     * ウィジェットの bg_widget_body_N と同じ導出規則 (header 色 → body 色)。
+     */
+    @ColorInt
+    fun lightenForBody(@ColorInt cardColor: Int): Int {
+        return ColorUtils.blendARGB(cardColor, Color.WHITE, 0.55f)
     }
 
     /** カード色から、タグチップの淡い背景色を計算 (paper と 50:50 ブレンド)。 */

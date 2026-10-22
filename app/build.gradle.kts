@@ -14,17 +14,32 @@ val trialBypassGradleProp: String? =
 
 android {
     namespace = "jp.simplist.memo"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "jp.simplist.memo"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        targetSdk = 36
+        versionCode = 9
+        versionName = "1.0.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
+    }
+
+    signingConfigs {
+        // Series-wide upload key. Credentials live ONLY in the user-level
+        // ~/.gradle/gradle.properties (SIMPLIST_* entries, never in the repo).
+        // When they are absent (another PC, CI) the release build just comes
+        // out unsigned instead of failing.
+        if (project.hasProperty("SIMPLIST_STORE_FILE")) {
+            create("release") {
+                storeFile = file(project.property("SIMPLIST_STORE_FILE") as String)
+                storePassword = project.property("SIMPLIST_STORE_PASSWORD") as String
+                keyAlias = project.property("SIMPLIST_KEY_ALIAS") as String
+                keyPassword = project.property("SIMPLIST_KEY_PASSWORD") as String
+            }
+        }
     }
 
     buildTypes {
@@ -32,6 +47,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
             val trialBypassRelease =
                 trialBypassGradleProp?.equals("true", ignoreCase = true) == true
             buildConfigField("boolean", "TRIAL_BYPASS", trialBypassRelease.toString())
@@ -102,7 +118,17 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
 
     // Google Play Billing (permanent_unlock IAP, ¥250)
-    implementation("com.android.billingclient:billing-ktx:7.0.0")
+    // Play In-App Updates + daily check for an "update available" notice.
+    implementation("com.google.android.play:app-update-ktx:2.1.0")
+
+    implementation("com.android.billingclient:billing:9.1.0") {
+        // Play Billing pulls in play-services-location transitively even though
+        // billing never calls it. Google's data-safety scanner reads that SDK as
+        // location / phone-number collection and rejects the "no data collected"
+        // declaration, so it is excluded here. Nothing in this app uses location.
+        exclude(group = "com.google.android.gms", module = "play-services-location")
+        exclude(group = "com.google.android.gms", module = "play-services-places-placereport")
+    }
 
     // WorkManager (自動バックアップの daily スケジューラ)
     implementation("androidx.work:work-runtime-ktx:2.9.1")

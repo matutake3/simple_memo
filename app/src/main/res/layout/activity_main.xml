@@ -50,6 +50,15 @@
                     android:ellipsize="end" />
 
                 <ImageButton
+                    android:id="@+id/aiButton"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@drawable/ic_auto_awesome"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="?android:attr/textColorPrimary"
+                    android:contentDescription="@string/action_ai_create" />
+
+                <ImageButton
                     android:id="@+id/sortButton"
                     android:layout_width="40dp"
                     android:layout_height="40dp"
@@ -57,19 +66,6 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     app:tint="?android:attr/textColorPrimary"
                     android:contentDescription="@string/action_sort" />
-
-                <TextView
-                    android:id="@+id/sortDoneButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:gravity="center"
-                    android:paddingHorizontal="12dp"
-                    android:text="@string/action_done"
-                    style="@style/Text.Button"
-                    android:textColor="@color/accent_sage_dark"
-                    android:background="?attr/selectableItemBackground"
-                    android:visibility="gone"
-                    tools:visibility="visible" />
 
                 <ImageButton
                     android:id="@+id/searchButton"
@@ -80,14 +76,16 @@
                     app:tint="?android:attr/textColorPrimary"
                     android:contentDescription="@string/action_search" />
 
+                <!-- ゴミ箱を開く (旧 ⋮ メニューはカスタム並び替えの常時ハンドル化で不要になり、
+                     残ったゴミ箱のみをアイコン化)。 -->
                 <ImageButton
-                    android:id="@+id/moreButton"
+                    android:id="@+id/trashButton"
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:src="@drawable/ic_more_vert"
+                    android:src="@drawable/ic_delete"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     app:tint="?android:attr/textColorPrimary"
-                    android:contentDescription="@string/action_more" />
+                    android:contentDescription="@string/title_trash" />
             </LinearLayout>
 
             <!-- 複数選択モードのトップバー: 閉じる + 件数表示のみ。各アクションはフッターに配置。 -->

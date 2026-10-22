@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.inputmethod.InputMethodManager
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
 import jp.simplist.memo.R
@@ -69,6 +70,11 @@ class EditMemoActivity : ThemedActivity() {
         wireBottomBar()
         wireWatchers()
 
+        // システムの戻る: ← ボタンと同じく、タスク先頭ならホームへ寄ってから閉じる。
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { leaveScreen() }
+        })
+
         lifecycleScope.launch {
             if (isNewMemo) {
                 // 新規メモは内容 (title / body) が入るまで DB に書かない。
@@ -111,7 +117,7 @@ class EditMemoActivity : ThemedActivity() {
     }
 
     private fun wireToolbar() {
-        binding.backButton.setOnClickListener { commitNow(); finish() }
+        binding.backButton.setOnClickListener { leaveScreen() }
         binding.colorButton.setOnClickListener {
             if (!ensureCanEdit()) return@setOnClickListener
             val current = memo?.color ?: 0
@@ -184,10 +190,14 @@ class EditMemoActivity : ThemedActivity() {
         if (binding.bodyEdit.text.toString() != (m.body ?: "")) {
             binding.bodyEdit.setText(m.body ?: "")
         }
-        // タイトルブロック (画面端まで広がる FrameLayout) に色を載せる。
+        // ウィジェットと同じ 2 段構成: タイトル = フルカラー / 本文 = 同系の淡色。
+        // 色なし (0) のときは本文も paper 同色のまま。
         // EditText 自身の背景は @null のまま (XML 定義どおり)。
         val cardColor = MemoColorUtils.resolve(this, m.color)
         binding.titleBlock.setBackgroundColor(cardColor)
+        binding.editScroll.setBackgroundColor(
+            if (m.color == 0) cardColor else MemoColorUtils.lightenForBody(cardColor),
+        )
         // 保護ボタン: ロック開閉アイコンで状態表示。
         binding.protectButton.setImageResource(
             if (m.isProtected) R.drawable.ic_lock else R.drawable.ic_lock_open,
@@ -210,6 +220,18 @@ class EditMemoActivity : ThemedActivity() {
             delay(500)
             commitNow()
         }
+    }
+
+    /**
+     * ← / 戻る共通の離脱処理。ウィジェットから直接開いた場合この画面がタスク先頭になり、
+     * そのまま finish するとアプリごと閉じてしまう。タスク先頭なら MainActivity へ寄せてから閉じる。
+     */
+    private fun leaveScreen() {
+        commitNow()
+        if (isTaskRoot) {
+            startActivity(Intent(this, MainActivity::class.java))
+        }
+        finish()
     }
 
     private fun commitNow() {
