@@ -95,24 +95,85 @@
                 android:paddingTop="4dp"
                 android:paddingBottom="4dp" />
 
-            <FrameLayout
+            <!-- Empty list. It already looks like a list: one placeholder row at the top
+                 (tap it, or press Enter in the title, to start typing the first item).
+                 Pasting a copied text is the quieter second way, below the row. -->
+            <LinearLayout
                 android:id="@+id/emptyTapZone"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:clickable="true"
-                android:focusable="true"
-                android:visibility="gone"
-                android:background="?attr/selectableItemBackground">
+                android:orientation="vertical"
+                android:paddingTop="4dp"
+                android:visibility="gone">
 
+                <LinearLayout
+                    android:id="@+id/emptyFirstRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingStart="22dp"
+                    android:paddingEnd="@dimen/screen_padding_horizontal"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?attr/selectableItemBackground">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:src="@drawable/ic_check_box"
+                        app:tint="@color/graphite_dim"
+                        android:contentDescription="@null" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="14dp"
+                        android:text="@string/empty_list_tap_hint"
+                        android:textColor="@color/graphite_dim"
+                        android:textSize="14sp"
+                        android:fontFamily="@font/inter_regular" />
+                </LinearLayout>
+
+                <View
+                    style="@style/HairLine"
+                    android:layout_marginTop="20dp"
+                    android:layout_marginStart="@dimen/screen_padding_horizontal"
+                    android:layout_marginEnd="@dimen/screen_padding_horizontal" />
+
+                <!-- Always visible, so the feature is discoverable before anything is copied. -->
                 <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:paddingStart="@dimen/screen_padding_horizontal"
+                    android:paddingEnd="@dimen/screen_padding_horizontal"
+                    android:text="@string/empty_list_paste_hint"
+                    android:textColor="@color/graphite"
+                    android:textSize="13sp"
+                    android:lineSpacingMultiplier="1.4"
+                    android:fontFamily="@font/inter_regular" />
+
+                <!-- Shown only while the clipboard holds text (EditChecklistActivity.updatePasteButton). -->
+                <TextView
+                    android:id="@+id/pasteListButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:text="タップして項目を追加"
-                    android:textColor="@color/graphite_dim"
+                    android:layout_marginTop="12dp"
+                    android:layout_marginStart="@dimen/screen_padding_horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingTop="10dp"
+                    android:paddingBottom="10dp"
+                    android:text="@string/paste_as_list"
+                    android:textColor="@color/accent_sage_dark"
                     android:textSize="14sp"
-                    android:fontFamily="@font/inter_regular" />
-            </FrameLayout>
+                    android:fontFamily="@font/inter_medium"
+                    android:background="@drawable/bg_button_outlined"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:visibility="gone" />
+            </LinearLayout>
         </FrameLayout>
 
         <!-- 入力候補チップ行: 過去のチェックリスト全体で頻出した項目を表示。

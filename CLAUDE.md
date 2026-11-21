@@ -14,7 +14,7 @@
 - **Google Play Billing 9.1.0** (`permanent_unlock` ¥250)
 - **14 日トライアル** + AdBlock / Lock の anti-reset 三層防御
 - **SAF (`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`)** で手動バックアップ・復元
-- 起動経路: ランチャー / ウィジェット 2 種 (テキスト・リスト) / リストの常時表示通知 / 共有からの取り込み / リマインダーの通知 (下の「1.0.8 で足した機能」も参照。このファイルの「ファイル地図」は Phase 1 時点のままで、`widget/` `notification/` `share/` `ai/` `update/` `reminder/` が載っていない)
+- 起動経路: ランチャー / ウィジェット 2 種 (テキスト・リスト) / リストの常時表示通知 / 共有からの取り込み / リマインダーの通知 (下の「1.0.8 で足した機能」も参照。このファイルの「ファイル地図」は Phase 1 時点のままで、`widget/` `notification/` `share/` `update/` `reminder/` が載っていない。`ai/` は 1.0.8 で削除した)
 
 ---
 
@@ -149,7 +149,7 @@ SPEC §0 / DESIGN_SPEC §2.1 の通り、本アプリはシリーズ規約 (dark
 **無料期間の起点は「初めて画面を開いた時」**（1.0.8〜。`ThemedActivity.onCreate` / `ShareReceiverActivity` / `QuickAddItemActivity` の `TrialManager.startIfNeeded`）。1.0.7 までは `firstInstallTime` だった。すでに開いたことがある端末は当時記録した開始時刻のまま。`Application.onCreate` で開始しないこと（起動時・WorkManager・ウィジェット・バックアップ復元でも process は立ち上がる）。引き換えに「データを消去」で期間がやり直せる（メモも全部消えるので許容）。
 
 **判定の入っている場所（1.0.8 で数え直した。新しい経路を足したら必ずここに足す）**:
-- 作成: `MainActivity.ensureCanEdit`（作成ボタン・テンプレートから作成・複製・タグ変更・保護・タグ作成）、`ShareReceiverActivity`、`AiImport.startImport`、`QuickAddItemActivity`（ウィジェットの項目追加）、`BackupActivity`（読み込み）
+- 作成: `MainActivity.ensureCanEdit`（作成ボタン・テンプレートから作成・複製・タグ変更・保護・タグ作成）、`ShareReceiverActivity`、`EditChecklistActivity.importFromClipboard`（コピーした文章からリストを作る。AI のプロンプト画面は 1.0.8 で廃止）、`QuickAddItemActivity`（ウィジェットの項目追加）、`BackupActivity`（読み込み）
 - 編集: `EditMemoActivity` / `EditChecklistActivity` の `canEdit`（`saveImmediate` と `ensureMemoInserted` の入口でも止める。テンプレート・共有の流し込みが素通りしていたため）、`TagEditDialog`、`TemplateManagerActivity`
 - 期限後も無料のまま: 閲覧・共有・検索・削除・並べ替え・書き出し・チェックの ON/OFF（アプリ内・ウィジェット・通知）
 - 1.0.7 までは一覧画面・タグ・テンプレート・ウィジェットの項目追加に判定が無く、テンプレートを書き換えて長押しすれば期限後もメモを作れた
@@ -169,6 +169,8 @@ SPEC §0 / DESIGN_SPEC §2.1 の通り、本アプリはシリーズ規約 (dark
 - **チェックをすべて外す**: リスト編集の下。チェック操作なので期限切れ後も使える。
 - **検索**: タグで絞り込み、「ゴミ箱も探す」、編集から戻ると結果を取り直す。
 - **ダークモード**: 設定の「明るさ」(ライト / ダーク / 自動、既定はライト)。`App.onCreate` と設定画面で `AppCompatDelegate.setDefaultNightMode`。色は `values-night/colors.xml` (基本色は手で決め、18 色は色相を保ったまま暗くした)。**ホーム画面のウィジェットは常にライト**: 背景が固定の drawable なので、文字色は夜用の値を持たない `widget_*` 色を使い、コードで色を計算する時は `WidgetUpdater.lightContext` を通す。`MemoColorUtils` の派生色は、カード色が暗いかどうかで明暗を切り替える。色を足す時は `values/colors.xml` と `values-night/colors.xml` の両方に書く。
+- **コピーした文章からリストを作る**: AI のプロンプトを作る画面 (`ai/`) は廃止し、受け取る側だけを残した。空のリスト画面は「1 行目の見本 + その下に説明と『コピーした文章から作る』」の形 (`activity_edit_checklist.xml` の `emptyTapZone`)。ボタンはクリップボードに文章がある時だけ出す。出す時は種類だけを見て、内容を読むのは押された時 (勝手に読むと OS の「貼り付けました」表示が出るため)。押すと `offerImport` が行をチェック付きで見せ、選んだ行だけを入れる。共有からの取り込みも同じ画面を通す。
+- **初回の操作ガイド**: `ui/CoachGuide.kt`。メイン画面で 6 手、スキップ可、1 回だけ (`AppSettings.mainGuideShown`)。設定の「操作ガイドをもう一度見る」でフラグを戻す。手は `MainActivity.buildGuideSteps`、文言は `guide_step_*`。文言の書き方は memory の `ui-guide-wording` を見ること (対象名を繰り返さない・読点を減らす・文で書く)。
 - **バックアップ**: テンプレート・ピン留め・リマインダーも含む。読み込みは「全部読んで検査 → 1 トランザクションで書く」。自動バックアップは `simple_memo_auto_*.json` で新しい 7 個だけ残す。
 
 ### 並び替えモード

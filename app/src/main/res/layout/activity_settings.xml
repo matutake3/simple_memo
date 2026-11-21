@@ -49,6 +49,13 @@
                 <ImageView style="@style/SettingsChevron" />
             </LinearLayout>
 
+            <!-- Row: 操作ガイドをもう一度見る (初回のガイドを出し直す) -->
+            <LinearLayout android:id="@+id/rowReplayGuide" style="@style/SettingsRowInline">
+                <TextView style="@style/Text.Body.Large" android:text="@string/settings_replay_guide"
+                    android:layout_weight="1" android:layout_width="0dp" android:layout_height="wrap_content" />
+                <ImageView style="@style/SettingsChevron" />
+            </LinearLayout>
+
             <!-- Section: 表示 -->
             <TextView style="@style/SectionHeaderInline" android:text="@string/settings_section_appearance" />
 

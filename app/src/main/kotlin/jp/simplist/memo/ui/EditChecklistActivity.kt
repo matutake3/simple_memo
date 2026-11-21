@@ -116,8 +116,8 @@ class EditChecklistActivity : ThemedActivity() {
                 val (initTitle, items) = when {
                     restoring -> null to emptyList<String>()
                     // 共有取り込み: パース済みの title + 項目をそのまま seed。
-                    !sharedItems.isNullOrEmpty() ->
-                        sharedTitle?.takeIf { it.isNotBlank() } to sharedItems.toList()
+                    // Shared text is not seeded here any more: the user picks the lines first (below).
+                    !sharedItems.isNullOrEmpty() -> null to emptyList<String>()
                     templateId > 0L -> {
                         val tpl = TemplateRepository.get(this@EditChecklistActivity).getById(templateId)
                         val title = tpl?.title?.takeIf { it.isNotBlank() } ?: tpl?.name
@@ -136,6 +136,9 @@ class EditChecklistActivity : ThemedActivity() {
                 renderMemo(memo!!)
                 // 項目0件なのでタップ要素を見せる (まだ observe を始めていないので手動で)
                 binding.emptyTapZone.visibility = android.view.View.VISIBLE
+                if (!restoring && !sharedItems.isNullOrEmpty()) {
+                    offerImport(sharedTitle, sharedItems.toList())
+                }
                 // テンプレからの初期内容ありなら即 insert + 項目投入
                 // 無料期間が切れている時は書かない (ensureMemoInserted 側でも止めている)。
                 if (canEdit && (!initTitle.isNullOrBlank() || items.isNotEmpty())) {
@@ -153,7 +156,9 @@ class EditChecklistActivity : ThemedActivity() {
             }
         }
 
-        binding.emptyTapZone.setOnClickListener {
+        binding.pasteListButton.setOnClickListener { importFromClipboard() }
+
+        binding.emptyFirstRow.setOnClickListener {
             if (!canEdit) return@setOnClickListener
             lifecycleScope.launch {
                 ensureMemoInserted()
@@ -426,6 +431,91 @@ class EditChecklistActivity : ThemedActivity() {
             } else {
                 adapter.requestFocusForItem(items.first().id)
             }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // The clipboard can only be looked at while this window has focus (Android 10+).
+        if (hasFocus) updatePasteButton()
+    }
+
+    /**
+     * Shows "make a list from the copied text" on the empty list screen while the
+     * clipboard holds text. Only the clip's description (its type) is looked at here;
+     * the content is read when the button is pressed, so the system's "pasted from
+     * clipboard" notice never appears on its own. The button sits inside emptyTapZone,
+     * so it disappears by itself once the list has items.
+     */
+    private fun updatePasteButton() {
+        val cm = getSystemService(android.content.ClipboardManager::class.java)
+        val hasText = canEdit && cm != null && cm.hasPrimaryClip() &&
+            cm.primaryClipDescription?.hasMimeType("text/*") == true
+        binding.pasteListButton.visibility =
+            if (hasText) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
+    /**
+     * Reads the copied text and offers it as list items (same parser as "share to this app").
+     */
+    private fun importFromClipboard() {
+        if (!ensureCanEdit()) return
+        val cm = getSystemService(android.content.ClipboardManager::class.java)
+        val text = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        val parsed = SharedTextParser.parse(text, null)
+        if (parsed == null) {
+            android.widget.Toast.makeText(this, R.string.paste_as_list_none, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        offerImport(parsed.title, parsed.items)
+    }
+
+    /**
+     * Lets the user untick the lines they do not want before anything is added.
+     * An AI answer usually carries extras (seasonings already at home, notes), and
+     * removing them afterwards meant one swipe per item. Used for both the paste
+     * button and text shared from another app. A single line is added as is.
+     */
+    private fun offerImport(title: String?, items: List<String>) {
+        if (!canEdit) return
+        if (items.size <= 1) {
+            doImport(title, items)
+            return
+        }
+        val checked = BooleanArray(items.size) { true }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.import_select_title)
+            .setMultiChoiceItems(items.toTypedArray(), checked) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
+            .setPositiveButton(R.string.action_add) { _, _ ->
+                doImport(title, items.filterIndexed { i, _ -> checked[i] })
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    /** Adds the lines at the end of this list. A heading becomes the title if the title is still empty. */
+    private fun doImport(title: String?, items: List<String>) {
+        val titleEmpty = binding.titleEdit.text.isNullOrBlank()
+        val newTitle = title?.takeIf { titleEmpty && it.isNotBlank() }
+        if (newTitle == null && items.isEmpty()) return
+        if (newTitle != null) {
+            binding.titleEdit.setText(newTitle)
+            saveJob?.cancel() // saved right below, not by the debounce
+        }
+        lifecycleScope.launch {
+            if (newTitle != null) {
+                memo = (memo ?: Memo(type = MemoType.CHECKLIST)).copy(title = newTitle)
+            }
+            if (memoId == 0L) ensureMemoInserted() else if (newTitle != null) repo.updateMemo(memo!!)
+            if (memoId == 0L || items.isEmpty()) return@launch
+            val start = (repo.getChecklistItems(memoId).maxOfOrNull { it.sortOrder } ?: -1) + 1
+            repo.insertChecklistItems(
+                items.mapIndexed { i, t ->
+                    ChecklistItem(memoId = memoId, text = t, sortOrder = start + i)
+                },
+            )
         }
     }
 

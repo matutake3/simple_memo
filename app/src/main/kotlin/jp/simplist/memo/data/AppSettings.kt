@@ -51,6 +51,11 @@ class AppSettings private constructor(context: Context) {
         get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
         set(value) { prefs.edit().putBoolean(KEY_ONBOARDING_DONE, value).apply() }
 
+    /** First-run coach guide on the main screen already shown (or skipped). */
+    var mainGuideShown: Boolean
+        get() = prefs.getBoolean(KEY_MAIN_GUIDE_SHOWN, false)
+        set(value) { prefs.edit().putBoolean(KEY_MAIN_GUIDE_SHOWN, value).apply() }
+
     /** 初回起動時にプリセットタグ・テンプレを挿入したかどうか。 */
     var presetsSeeded: Boolean
         get() = prefs.getBoolean(KEY_PRESETS_SEEDED, false)
@@ -132,6 +137,7 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_PRIVACY_LOCK = "privacy_lock_enabled"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_PRESETS_SEEDED = "presets_seeded"
+        private const val KEY_MAIN_GUIDE_SHOWN = "main_guide_shown"
         private const val KEY_BACKUP_FOLDER = "backup_folder_uri"
         private const val KEY_BACKUP_AUTO = "backup_auto_enabled"
         private const val KEY_BACKUP_LAST = "backup_last_at"

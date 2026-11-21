@@ -66,6 +66,8 @@ class MainActivity : ThemedActivity() {
     private var allItemsByMemo: Map<Long, List<jp.simplist.memo.data.ChecklistItem>> = emptyMap()
     /** 並び替え基準を流す StateFlow。値変更 → flatMapLatest で観測対象 Flow を切替。 */
     private lateinit var sortModeFlow: MutableStateFlow<ListSortMode>
+    /** First-run coach guide, while it is on screen. */
+    private var coachGuide: CoachGuide? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -110,9 +112,43 @@ class MainActivity : ThemedActivity() {
         PrivacyLockController.guard(this) {
             binding.lockOverlay.visibility = View.GONE
         }
+        maybeShowGuide()
         // タグ先頭文字オプションは設定画面から戻ったときに反映
         memoAdapter.setShowTagInitial(settings.showTagInitialOnCard)
     }
+
+    /**
+     * Shows the first-run guide once: after onboarding, when the list is visible
+     * (not behind the privacy lock) and nothing else is going on. Also re-shown
+     * after "show the guide again" in settings clears the flag.
+     */
+    private fun maybeShowGuide() {
+        if (!settings.onboardingDone || settings.mainGuideShown) return
+        if (coachGuide != null || isMultiSelectMode) return
+        binding.root.post {
+            if (isFinishing || coachGuide != null || settings.mainGuideShown) return@post
+            if (binding.lockOverlay.visibility == View.VISIBLE) return@post
+            val guide = CoachGuide(this, buildGuideSteps()) {
+                settings.mainGuideShown = true
+                coachGuide = null
+            }
+            coachGuide = guide
+            guide.start()
+        }
+    }
+
+    /** Keep this to 6 steps at most: only what cannot be discovered by looking. */
+    private fun buildGuideSteps(): List<CoachGuide.Step> = listOf(
+        CoachGuide.Step(listOf(binding.fabMemo), R.string.guide_step_memo),
+        CoachGuide.Step(listOf(binding.fabList), R.string.guide_step_list),
+        CoachGuide.Step(listOf(binding.memoList), R.string.guide_step_cards, maxHeightDp = 150, sideInsetDp = 14),
+        CoachGuide.Step(listOf(binding.tagFilterScroll), R.string.guide_step_tags),
+        CoachGuide.Step(
+            listOf(binding.sortButton, binding.searchButton, binding.trashButton),
+            R.string.guide_step_tools,
+        ),
+        CoachGuide.Step(listOf(binding.menuButton), R.string.guide_step_menu),
+    )
 
     private fun setupRecycler() {
         memoAdapter = MemoListAdapter(
@@ -180,10 +216,6 @@ class MainActivity : ThemedActivity() {
         binding.searchButton.setOnClickListener {
             startActivity(Intent(this, SearchActivity::class.java))
         }
-        // ✨ アイコン: AI でリストを作る (プロンプト下書き画面)
-        binding.aiButton.setOnClickListener {
-            startActivity(Intent(this, jp.simplist.memo.ai.PromptBuilderActivity::class.java))
-        }
         // ⇅ アイコン: 並び替え基準ダイアログを表示
         binding.sortButton.setOnClickListener { showSortDialog() }
         // ゴミ箱アイコン (旧 ⋮ メニュー): ゴミ箱を直接開く
@@ -217,6 +249,7 @@ class MainActivity : ThemedActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    coachGuide?.isShowing == true -> coachGuide?.dismiss()
                     isMultiSelectMode -> exitMultiSelectMode()
                     else -> {
                         isEnabled = false

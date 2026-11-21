@@ -64,6 +64,11 @@ class SettingsActivity : ThemedActivity() {
 
         binding.rowUsageGuide.setOnClickListener { startActivity(Intent(this, UsageGuideActivity::class.java)) }
         binding.rowFaq.setOnClickListener { startActivity(Intent(this, FaqActivity::class.java)) }
+        // The guide lives on the main screen: clear the flag and go back there.
+        binding.rowReplayGuide.setOnClickListener {
+            settings.mainGuideShown = false
+            finish()
+        }
 
         // スタイル切替: 標準 / スタイリッシュ
         binding.styleRadioGroup.check(

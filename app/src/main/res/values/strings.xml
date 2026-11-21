@@ -233,26 +233,8 @@
     <string name="share_empty">取り込めるテキストがありませんでした</string>
 
     <!-- AI プロンプト下書き画面 -->
-    <string name="title_prompt_builder">AIでリストを作る</string>
-    <string name="action_ai_create">AIでリストを作る</string>
-    <string name="prompt_builder_help">テンプレを選んで内容を調整 → 「プロンプトをコピー」して Gemini などに貼り付け → 返ってきた答えをコピーしてこの画面に戻ると、リストに取り込めます。</string>
-    <string name="prompt_builder_step1">1. テンプレを選ぶ（＋追加で自作・長押しで編集／削除）</string>
-    <string name="prompt_builder_step2">2. 内容を調整（穴埋め）</string>
-    <string name="prompt_builder_copy">プロンプトをコピー</string>
-    <string name="prompt_builder_import">クリップボードから取り込む</string>
-    <string name="prompt_builder_copied">コピーしました。Geminiなどに貼り付けてください</string>
-    <string name="prompt_import_none">クリップボードに取り込めるテキストがありません</string>
-    <string name="prompt_import_confirm_title">取り込みますか？</string>
     <string name="action_import">取り込む</string>
     <!-- 自作プロンプトテンプレ -->
-    <string name="prompt_tpl_add_chip">＋ 追加</string>
-    <string name="prompt_tpl_add_title">テンプレを追加</string>
-    <string name="prompt_tpl_edit_title">テンプレを編集</string>
-    <string name="prompt_tpl_name_hint">テンプレ名（例: 夕飯の買い物）</string>
-    <string name="prompt_tpl_body_hint">プロンプト本文</string>
-    <string name="prompt_tpl_name_required">テンプレ名を入力してください</string>
-    <string name="prompt_tpl_body_required">プロンプト本文を入力してください</string>
-    <string name="prompt_tpl_delete_confirm">「%1$s」を削除しますか？</string>
 
     <!-- Misc -->
     <string name="contact_email" translatable="false">info@morphyca.com</string>
@@ -302,4 +284,25 @@
     <string name="theme_light">ライト</string>
     <string name="theme_dark">ダーク</string>
     <string name="theme_system">自動</string>
+
+    <!-- 1.0.8: paste a copied text as a list (replaces the AI prompt builder) -->
+    <string name="empty_list_tap_hint">項目を入力</string>
+    <string name="empty_list_paste_hint">AI に作ってもらった買い物リストなどをコピーしておくと、そのままリストにできます。</string>
+    <string name="paste_as_list">コピーした文章から作る</string>
+    <string name="paste_as_list_none">リストにできる文章がコピーされていません</string>
+
+    <!-- 1.0.8: first-run coach guide (6 steps max) -->
+    <string name="guide_skip">スキップ</string>
+    <string name="guide_next">次へ</string>
+    <string name="guide_done">はじめる</string>
+    <string name="guide_step_memo">文章などを書くメモが作れます。\n長押しするとテンプレートから作れます。</string>
+    <string name="guide_step_list">チェックリストが作れます。\nAI に作ってもらった買い物リストをコピーして貼り付けると、そのままリストになります。</string>
+    <string name="guide_step_cards">作ったメモやリストはここに並びます。\n\n・左右にスワイプすると削除できます。\n・長押しすると複数選んでまとめて操作できます。\n・右端のつまみで好きな順番に並べ替えられます。</string>
+    <string name="guide_step_tags">タグを押すと、そのタグが付いたメモだけが表示されます。\n「+ 追加」で新しいタグを作れます。</string>
+    <string name="guide_step_tools">並び順の変更、検索、ゴミ箱はここからです。</string>
+    <string name="guide_step_menu">設定はここからです。ホーム画面のウィジェット、バックアップ、ダークモードなどがあります。\n詳しい使い方は、設定の「使い方ガイド」をご覧ください。</string>
+    <string name="settings_replay_guide">操作ガイドをもう一度見る</string>
+
+    <!-- 1.0.8: choose which lines to import -->
+    <string name="import_select_title">追加する項目を選んでください</string>
 </resources>

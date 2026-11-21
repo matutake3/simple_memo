@@ -106,12 +106,6 @@
             android:name=".ui.OnboardingActivity"
             android:exported="false" />
 
-        <activity
-            android:name=".ai.PromptBuilderActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.MainActivity"
-            android:windowSoftInputMode="adjustResize" />
-
         <!-- ============================================================
              共有受信 (外部アプリ / Gemini からのテキストをリスト取り込み)
              自前 UI を持たない透過トランポリン。内容をパースして
