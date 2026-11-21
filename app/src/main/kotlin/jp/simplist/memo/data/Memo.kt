@@ -41,6 +41,10 @@ data class Memo(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
+    /** Pinned memos sort above everything else in every sort mode (DB v2). */
+    val pinned: Boolean = false,
+    /** Reminder time (epoch ms), null = none. Cleared when the reminder fires (DB v2). */
+    val remindAt: Long? = null,
 )
 
 enum class MemoType { TEXT, CHECKLIST }

@@ -19,6 +19,29 @@
         <ImageButton android:id="@+id/backButton" android:layout_width="40dp" android:layout_height="40dp"
             android:src="@drawable/ic_arrow_back" android:background="?attr/selectableItemBackgroundBorderless"
             app:tint="@color/ink_secondary" android:contentDescription="@string/action_back" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageButton
+            android:id="@+id/reminderButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:src="@drawable/ic_bell"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            app:tint="@color/ink_secondary"
+            android:contentDescription="@string/action_reminder" />
+
+        <ImageButton
+            android:id="@+id/pinButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:src="@drawable/ic_pin"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            app:tint="@color/ink_secondary"
+            android:contentDescription="@string/action_pin" />
     </LinearLayout>
 
     <View style="@style/HairLine" android:background="?attr/colorHair" />
@@ -127,22 +150,44 @@
         </LinearLayout>
 
         <!-- 完了済みを削除 (チェックリスト固有)。HairLine の上に中央寄せで配置。 -->
-        <TextView
-            android:id="@+id/deleteCheckedButton"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center_horizontal"
             android:layout_marginTop="2dp"
             android:layout_marginBottom="6dp"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:paddingTop="6dp"
-            android:paddingBottom="6dp"
-            android:text="@string/delete_completed"
-            android:textColor="@color/accent_sage_dark"
-            android:fontFamily="@font/inter_medium"
-            android:textSize="13sp"
-            android:background="?attr/selectableItemBackground" />
+            android:orientation="horizontal">
+
+            <!-- 繰り返し使うリスト (買い物など) 用。消さずにチェックだけ外す。 -->
+            <TextView
+                android:id="@+id/uncheckAllButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="@string/uncheck_all"
+                android:textColor="@color/accent_sage_dark"
+                android:fontFamily="@font/inter_medium"
+                android:textSize="13sp"
+                android:background="?attr/selectableItemBackground" />
+
+            <TextView
+                android:id="@+id/deleteCheckedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="@string/delete_completed"
+                android:textColor="@color/accent_sage_dark"
+                android:fontFamily="@font/inter_medium"
+                android:textSize="13sp"
+                android:background="?attr/selectableItemBackground" />
+        </LinearLayout>
     </LinearLayout>
 
     <View style="@style/HairLine" />

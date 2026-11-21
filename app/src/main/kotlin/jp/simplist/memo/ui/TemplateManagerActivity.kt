@@ -67,6 +67,15 @@ class TemplateManagerActivity : ThemedActivity() {
     }
 
     private fun showTemplateDialog(ctx: Context, existing: Template?) {
+        // Trial gate: through 1.0.7 templates could still be edited after the
+        // trial ended, and a template is a memo in waiting (long-press create).
+        if (!jp.simplist.memo.trial.TrialManager.get().canEditMemos()) {
+            AlertDialog.Builder(ctx)
+                .setMessage(R.string.trial_locked_message)
+                .setPositiveButton(R.string.action_ok, null)
+                .show()
+            return
+        }
         val view = LayoutInflater.from(ctx).inflate(R.layout.dialog_template_edit, null)
         val nameInput = view.findViewById<EditText>(R.id.nameInput)
         val titleInput = view.findViewById<EditText>(R.id.titleInput)

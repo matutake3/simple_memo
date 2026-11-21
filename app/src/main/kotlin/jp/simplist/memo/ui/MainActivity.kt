@@ -43,6 +43,8 @@ import kotlinx.coroutines.launch
 class MainActivity : ThemedActivity() {
     private var updateGate: jp.simplist.memo.update.ImmediateUpdateGate? = null
 
+    /** lockOverlay で自前の目隠しをするので、ThemedActivity 側の認証処理は止める。 */
+    override val handlesPrivacyLockItself: Boolean = true
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var memoAdapter: MemoListAdapter
@@ -60,6 +62,8 @@ class MainActivity : ThemedActivity() {
     private val selectedMemoIds: MutableSet<Long> = mutableSetOf()
     private var allMemos: List<Memo> = emptyList()
     private var allTags: List<Tag> = emptyList()
+    /** memoId -> checklist items, for the card previews. */
+    private var allItemsByMemo: Map<Long, List<jp.simplist.memo.data.ChecklistItem>> = emptyMap()
     /** 並び替え基準を流す StateFlow。値変更 → flatMapLatest で観測対象 Flow を切替。 */
     private lateinit var sortModeFlow: MutableStateFlow<ListSortMode>
 
@@ -226,6 +230,7 @@ class MainActivity : ThemedActivity() {
     private fun setupMultiSelectToolbar() {
         binding.msCloseButton.setOnClickListener { exitMultiSelectMode() }
         binding.msDeleteButton.setOnClickListener { bulkDelete() }
+        binding.msPinButton.setOnClickListener { bulkTogglePin() }
         binding.msTagButton.setOnClickListener { bulkChangeTag() }
         binding.msProtectButton.setOnClickListener { bulkToggleProtect() }
         binding.msDuplicateButton.setOnClickListener { bulkDuplicate() }
@@ -239,10 +244,12 @@ class MainActivity : ThemedActivity() {
                 combine(
                     sortModeFlow.flatMapLatest { mode -> memoRepo.observeActive(mode) },
                     tagRepo.observeAll(),
-                ) { memos, tags -> memos to tags }
-                    .collect { (memos, tags) ->
+                    memoRepo.observeAllChecklistItems(),
+                ) { memos, tags, items -> Triple(memos, tags, items) }
+                    .collect { (memos, tags, items) ->
                         allMemos = memos
                         allTags = tags
+                        allItemsByMemo = items.groupBy { it.memoId }
                         tagFilterBinder.bind(tags, currentSelection)
                         refreshList()
                     }
@@ -261,7 +268,7 @@ class MainActivity : ThemedActivity() {
         }
         binding.emptyState.visibility =
             if (filtered.isEmpty() && !isMultiSelectMode) View.VISIBLE else View.GONE
-        memoAdapter.submit(filtered, allTags)
+        memoAdapter.submit(filtered, allTags, buildPreviews(filtered))
         memoAdapter.updateMultiSelect(isMultiSelectMode, selectedMemoIds)
         // 削除済みなどで存在しない id を選択集合から自動除去
         if (isMultiSelectMode) {
@@ -272,6 +279,42 @@ class MainActivity : ThemedActivity() {
                 selectedMemoIds.addAll(pruned)
                 if (selectedMemoIds.isEmpty()) exitMultiSelectMode() else updateMultiSelectCount()
             }
+        }
+    }
+
+    /**
+     * Second line of each card. Memo: the start of the body. List: "done/total"
+     * and the first unchecked items. A reminder time, if set, comes first.
+     * Without this every untitled list looked the same on the main screen.
+     */
+    private fun buildPreviews(memos: List<Memo>): Map<Long, String> {
+        val sep = getString(R.string.preview_separator)
+        val listSep = getString(R.string.list_separator)
+        return memos.associate { memo ->
+            val parts = mutableListOf<String>()
+            memo.remindAt?.let { parts.add(jp.simplist.memo.util.TimeFormat.short(it)) }
+            when (memo.type) {
+                MemoType.TEXT -> {
+                    val lines = memo.body.orEmpty().lineSequence()
+                        .map { it.trim() }.filter { it.isNotEmpty() }.take(5).toList()
+                    // With no title the first body line is already the card title.
+                    val rest = if (memo.title.isNullOrBlank()) lines.drop(1) else lines
+                    val text = rest.take(3).joinToString(" ").take(120)
+                    if (text.isNotEmpty()) parts.add(text)
+                }
+                MemoType.CHECKLIST -> {
+                    val items = allItemsByMemo[memo.id].orEmpty().filter { it.text.isNotBlank() }
+                    if (items.isNotEmpty()) {
+                        parts.add(
+                            getString(R.string.checklist_progress_format, items.count { it.checked }, items.size),
+                        )
+                        val open = items.filter { !it.checked }.sortedBy { it.sortOrder }
+                            .take(4).joinToString(listSep) { it.text }
+                        if (open.isNotEmpty()) parts.add(open)
+                    }
+                }
+            }
+            memo.id to parts.joinToString(sep)
         }
     }
 
@@ -347,7 +390,24 @@ class MainActivity : ThemedActivity() {
     // 旧長押しコンテキストメニュー (showMemoContextMenu / confirmDeleteMemo / duplicateMemo /
     //   showTagSheetForMemo / toggleProtect) は廃止。長押し → 複数選択モード経由のバルク操作に統合。
 
+    /**
+     * Trial gate for everything on this screen that creates or changes data.
+     * Through 1.0.7 this screen had no gate at all, so after the trial ended
+     * memos could still be created from templates, duplicated, re-tagged and
+     * protected. Deleting, sorting and reading stay free on purpose.
+     * Add this check to any new action here that writes.
+     */
+    private fun ensureCanEdit(): Boolean {
+        if (jp.simplist.memo.trial.TrialManager.get().canEditMemos()) return true
+        AlertDialog.Builder(this)
+            .setMessage(R.string.trial_locked_message)
+            .setPositiveButton(R.string.action_ok, null)
+            .show()
+        return false
+    }
+
     private fun showCreateTagSheet() {
+        if (!ensureCanEdit()) return
         TagEditDialog.showCreate(this) {
             currentSelection = TagFilterSelection.All
             tagFilterBinder.bind(allTags, currentSelection)
@@ -355,6 +415,7 @@ class MainActivity : ThemedActivity() {
     }
 
     private fun showTemplatePicker(type: MemoType) {
+        if (!ensureCanEdit()) return
         TemplatePickerBottomSheet.show(supportFragmentManager, type) { templateId ->
             startCreate(type, templateId)
         }
@@ -487,7 +548,22 @@ class MainActivity : ThemedActivity() {
             .show()
     }
 
+    /** All selected already pinned -> unpin them; otherwise pin them all. */
+    private fun bulkTogglePin() {
+        if (!ensureCanEdit()) return
+        val selected = allMemos.filter { it.id in selectedMemoIds }
+        if (selected.isEmpty()) return
+        val newPinned = !selected.all { it.pinned }
+        lifecycleScope.launch {
+            for (m in selected) {
+                if (m.pinned != newPinned) memoRepo.setPinned(m.id, newPinned)
+            }
+            exitMultiSelectMode()
+        }
+    }
+
     private fun bulkChangeTag() {
+        if (!ensureCanEdit()) return
         TagPickerBottomSheet.show(supportFragmentManager, currentTagId = null) { newTagId ->
             lifecycleScope.launch {
                 val ids = selectedMemoIds.toList()
@@ -501,6 +577,7 @@ class MainActivity : ThemedActivity() {
     }
 
     private fun bulkToggleProtect() {
+        if (!ensureCanEdit()) return
         val selected = allMemos.filter { it.id in selectedMemoIds }
         if (selected.isEmpty()) return
         val allProtected = selected.all { it.isProtected }
@@ -517,6 +594,7 @@ class MainActivity : ThemedActivity() {
     }
 
     private fun bulkDuplicate() {
+        if (!ensureCanEdit()) return
         val selected = allMemos.filter { it.id in selectedMemoIds }
         lifecycleScope.launch {
             for (memo in selected) {
@@ -524,6 +602,9 @@ class MainActivity : ThemedActivity() {
                     memo.copy(
                         id = 0L,
                         sortOrder = null,
+                        // A copy does not inherit the pin or the reminder (it would fire twice).
+                        pinned = false,
+                        remindAt = null,
                         createdAt = System.currentTimeMillis(),
                         updatedAt = System.currentTimeMillis(),
                     ),
@@ -538,6 +619,7 @@ class MainActivity : ThemedActivity() {
     }
 
     private fun startCreate(type: MemoType, templateId: Long? = null) {
+        if (!ensureCanEdit()) return
         val intent = when (type) {
             MemoType.TEXT -> Intent(this, EditMemoActivity::class.java)
             MemoType.CHECKLIST -> Intent(this, EditChecklistActivity::class.java)

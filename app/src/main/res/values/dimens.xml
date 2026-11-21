@@ -40,4 +40,5 @@
     <dimen name="icon_md">20dp</dimen>
     <dimen name="icon_sm">18dp</dimen>
     <dimen name="icon_xs">14dp</dimen>
+    <bool name="light_system_bars">true</bool>
 </resources>

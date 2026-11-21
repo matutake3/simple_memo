@@ -26,6 +26,13 @@ interface ChecklistDao {
     @Update
     suspend fun update(item: ChecklistItem)
 
+    /** Every item of every memo, for the list-card previews on the main screen. */
+    @Query("SELECT * FROM checklist_items ORDER BY memoId ASC, sortOrder ASC")
+    fun observeAll(): Flow<List<ChecklistItem>>
+
+    @Query("UPDATE checklist_items SET checked = 0 WHERE memoId = :memoId")
+    suspend fun uncheckAllFor(memoId: Long)
+
     @Query("DELETE FROM checklist_items WHERE id = :id")
     suspend fun deleteById(id: Long)
 
@@ -37,6 +44,10 @@ interface ChecklistDao {
 
     @Query("UPDATE checklist_items SET checked = :checked WHERE id = :id")
     suspend fun setChecked(id: Long, checked: Boolean)
+
+    /** Text only. Never write a whole row from the edit screen: its copy of sortOrder / checked can be stale. */
+    @Query("UPDATE checklist_items SET text = :text WHERE id = :id")
+    suspend fun setText(id: Long, text: String)
 
     /** 任意の項目 id から所属する memoId を引く (widget / 通知の refresh 用)。 */
     @Query("SELECT memoId FROM checklist_items WHERE id = :id")

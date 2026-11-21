@@ -35,7 +35,7 @@
         android:layout_marginStart="8dp"
         android:textSize="12sp"
         android:fontFamily="@font/inter_regular"
-        android:textColor="@color/ink"
+        android:textColor="@color/widget_ink"
         android:singleLine="true"
         android:ellipsize="end" />
 </LinearLayout>

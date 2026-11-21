@@ -39,6 +39,14 @@ object TagEditDialog {
 
     private fun showInternal(activity: Activity, existing: Tag?, onChanged: (Long) -> Unit) {
         val ctx = activity
+        // Trial gate: creating / editing / deleting tags is editing (ungated through 1.0.7).
+        if (!jp.simplist.memo.trial.TrialManager.get().canEditMemos()) {
+            AlertDialog.Builder(ctx)
+                .setMessage(R.string.trial_locked_message)
+                .setPositiveButton(R.string.action_ok, null)
+                .show()
+            return
+        }
         val view = LayoutInflater.from(ctx).inflate(R.layout.dialog_tag_edit, null)
         val nameInput = view.findViewById<EditText>(R.id.nameInput)
         val grid = view.findViewById<android.widget.GridLayout>(R.id.colorGrid)

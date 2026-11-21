@@ -24,7 +24,7 @@ class BackupWorker(
         val tree = Uri.parse(folderStr)
         return try {
             val mgr = BackupManager(applicationContext)
-            val result = mgr.exportJsonToTreeUri(tree)
+            val result = mgr.exportJsonToTreeUri(tree, auto = true)
             if (result != null) Result.success() else Result.retry()
         } catch (e: Exception) {
             Result.retry()

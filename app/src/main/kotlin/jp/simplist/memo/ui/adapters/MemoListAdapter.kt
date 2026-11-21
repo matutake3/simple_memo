@@ -33,6 +33,8 @@ class MemoListAdapter(
 ) : ListAdapter<Memo, MemoListAdapter.VH>(DIFF) {
 
     private var tagsById: Map<Long, Tag> = emptyMap()
+    /** memoId -> second-line text of the card (built by MainActivity). Empty string = no second line. */
+    private var previews: Map<Long, String> = emptyMap()
     private val itemsCache: MutableList<Memo> = mutableListOf()
     /** 複数選択モード中かつ選択中の id 集合。MainActivity から submit 時に渡る。 */
     private var selectedIds: Set<Long> = emptySet()
@@ -52,7 +54,10 @@ class MemoListAdapter(
         val memo = getItem(position)
         val isSelected = multiSelectMode && memo.id in selectedIds
         val tag = memo.tagId?.let { tagsById[it] }
-        holder.bind(memo, multiSelectMode, isSelected, showTagInitial, tag, onMemoClick, onMemoLongClick)
+        holder.bind(
+            memo, multiSelectMode, isSelected, showTagInitial, tag,
+            previews[memo.id].orEmpty(), onMemoClick, onMemoLongClick,
+        )
     }
 
     fun setShowTagInitial(enabled: Boolean) {
@@ -62,13 +67,23 @@ class MemoListAdapter(
         }
     }
 
-    fun submit(memos: List<Memo>, tags: List<Tag>) {
+    fun submit(memos: List<Memo>, tags: List<Tag>, previews: Map<Long, String>) {
         // ドラッグ中は Flow 起点の更新を無視 (ドラッグ side が itemsCache を所有)。
         if (draggingActive) return
         this.tagsById = tags.associateBy { it.id }
+        // The preview is not part of Memo, so DiffUtil cannot see it change
+        // (e.g. an item checked from the widget). Rebind those cards by hand.
+        val changedIds = previews.filter { (id, text) -> this.previews[id] != text }.keys
+        this.previews = previews
         itemsCache.clear()
         itemsCache.addAll(memos)
-        submitList(itemsCache.toList())
+        submitList(itemsCache.toList()) {
+            if (changedIds.isNotEmpty()) {
+                currentList.forEachIndexed { index, memo ->
+                    if (memo.id in changedIds) notifyItemChanged(index)
+                }
+            }
+        }
     }
 
     /**
@@ -122,6 +137,7 @@ class MemoListAdapter(
             isSelected: Boolean,
             showTagInitial: Boolean,
             tag: Tag?,
+            preview: String,
             onClick: (Memo) -> Unit,
             onLongClick: (Memo, View) -> Unit,
         ) {
@@ -158,6 +174,20 @@ class MemoListAdapter(
                 if (tv.resourceId != 0) ctx.getColor(tv.resourceId) else tv.data
             }
             binding.mainText.setTextColor(textColor)
+            // 2 行目 (本文の冒頭 / リストの進行状況)。空なら 1 行のカードのまま。
+            if (preview.isEmpty()) {
+                binding.subText.visibility = View.GONE
+            } else {
+                binding.subText.visibility = View.VISIBLE
+                binding.subText.text = preview
+                binding.subText.setTextColor(
+                    if (memo.color == 0) ctx.getColor(R.color.ink_secondary) else derived,
+                )
+            }
+            binding.pinIcon.visibility = if (memo.pinned) View.VISIBLE else View.GONE
+            binding.pinIcon.imageTintList = ColorStateList.valueOf(iconTint)
+            binding.bellIcon.visibility = if (memo.remindAt != null) View.VISIBLE else View.GONE
+            binding.bellIcon.imageTintList = ColorStateList.valueOf(iconTint)
             // タグ先頭文字ミニチップ
             if (showTagInitial && tag != null) {
                 val tagFirstChar = tag.name.firstOrNull()?.toString().orEmpty()

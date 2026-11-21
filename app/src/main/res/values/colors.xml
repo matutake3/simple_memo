@@ -88,6 +88,16 @@
     <color name="state_pressed_overlay">#0F000000</color>
     <color name="state_focused_overlay">#1A000000</color>
 
+    <!-- Selected filter chip fill ("all" / "untagged"). Dark value in values-night. -->
+    <color name="chip_selected_bg">#FFFFFF</color>
+
+    <!-- Home-screen widgets stay light in both modes (their pastel backgrounds are fixed
+         drawables), so their text colors must NOT follow night mode: no values-night entry. -->
+    <color name="widget_ink">#3D3A36</color>
+    <color name="widget_ink_secondary">#6E6962</color>
+    <color name="widget_graphite">#8A8580</color>
+    <color name="widget_graphite_dim">#B8B2A8</color>
+
     <!-- ripple base -->
     <color name="ripple_color">#33000000</color>
 </resources>

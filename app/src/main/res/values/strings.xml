@@ -268,4 +268,38 @@
     <string name="notif_channel_update_desc">Google Play に新しいバージョンがあるときのお知らせ</string>
     <string name="notif_update_available_title">更新があります</string>
     <string name="notif_update_available_body_fmt">%1$s の新しいバージョンがあります。タップして Google Play で更新してください。</string>
+
+    <!-- 1.0.8: pin / reminder / undo / uncheck all / search -->
+    <string name="action_pin">ピン留め</string>
+    <string name="action_unpin">ピン留めを外す</string>
+    <string name="action_reminder">リマインダー</string>
+    <string name="action_redo">やり直す</string>
+    <string name="action_later">あとで</string>
+    <string name="uncheck_all">チェックをすべて外す</string>
+    <string name="uncheck_all_confirm">すべての項目のチェックを外します</string>
+    <string name="action_uncheck">外す</string>
+    <string name="checklist_progress_format">%1$d/%2$d</string>
+    <string name="list_separator">、</string>
+    <string name="preview_separator">・</string>
+    <string name="reminder_change">日時を変更</string>
+    <string name="reminder_clear">リマインダーを解除</string>
+    <string name="reminder_current_format">%1$s にお知らせします</string>
+    <string name="reminder_past">過去の日時は設定できません</string>
+    <string name="reminder_needs_notification">通知の許可がないため、リマインダーを設定できません。端末の設定で通知を許可してください。</string>
+    <string name="reminder_needs_content">先にメモの内容を入力してください</string>
+    <string name="reminder_exact_message">正確な時刻にお知らせするには、「アラームとリマインダー」の許可が必要です。許可しない場合は、お知らせが数分以上遅れることがあります。</string>
+    <string name="reminder_exact_open">設定を開く</string>
+    <string name="reminder_notif_default_title">リマインダー</string>
+    <string name="notif_channel_reminder">リマインダー</string>
+    <string name="notif_channel_reminder_desc">メモに設定した日時のお知らせ</string>
+    <string name="search_include_trash">ゴミ箱も探す</string>
+    <string name="search_in_trash">ゴミ箱</string>
+    <string name="search_restore_confirm">このメモはゴミ箱にあります。元に戻して開きますか？</string>
+
+    <!-- 1.0.8: dark mode -->
+    <string name="settings_theme">明るさ</string>
+    <string name="settings_theme_desc">「自動」は端末の設定に合わせて切り替わります</string>
+    <string name="theme_light">ライト</string>
+    <string name="theme_dark">ダーク</string>
+    <string name="theme_system">自動</string>
 </resources>

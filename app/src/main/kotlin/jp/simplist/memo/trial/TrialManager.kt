@@ -2,7 +2,6 @@ package jp.simplist.memo.trial
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
 import jp.simplist.memo.BuildConfig
 import java.util.concurrent.TimeUnit
 
@@ -27,43 +26,40 @@ class TrialManager private constructor(context: Context) {
 
     enum class State { NOT_STARTED, ACTIVE, EXPIRED, PURCHASED }
 
-    private val appCtx = context.applicationContext
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_TRIAL, Context.MODE_PRIVATE)
     private val purchasePrefs: SharedPreferences =
         context.getSharedPreferences(PREFS_PURCHASE, Context.MODE_PRIVATE)
     private val deviceHash: String = DeviceIdProvider.deviceHash(context)
 
-    private fun firstInstallTimeMs(): Long = try {
-        appCtx.packageManager
-            .getPackageInfo(appCtx.packageName, 0)
-            .firstInstallTime
-    } catch (_: PackageManager.NameNotFoundException) {
-        System.currentTimeMillis()
-    }
-
-    fun ensureStarted() {
-        if (isPurchased()) return
+    /**
+     * Starts the trial clock the first time the user opens any screen of the
+     * app (1.0.8~). Called from ThemedActivity / ShareReceiverActivity /
+     * QuickAddItemActivity, never from Application.onCreate: the process also
+     * comes up for boot, WorkManager, widgets and backup restore, and none of
+     * those is the user trying the app.
+     *
+     * Through 1.0.7 the clock was PackageInfo.firstInstallTime. Devices that
+     * already ran an older version keep the start time stored back then.
+     * Trade-off (same as Simple Volume 1.3.11): "Clear data" restarts the
+     * trial, but it also wipes every memo.
+     */
+    fun startIfNeeded() {
+        // Recorded even for buyers, so a later refund doesn't hand out a
+        // fresh 14 days from that moment.
         val storedHash = prefs.getString(KEY_DEVICE_HASH, null)
         if (storedHash != null && storedHash != deviceHash) {
             resetForNewDevice()
         }
         if (prefs.getLong(KEY_TRIAL_START, 0L) == 0L) {
             prefs.edit()
-                .putLong(KEY_TRIAL_START, firstInstallTimeMs())
+                .putLong(KEY_TRIAL_START, System.currentTimeMillis())
                 .putString(KEY_DEVICE_HASH, deviceHash)
                 .apply()
         }
     }
 
-    private fun effectiveTrialStartMs(): Long {
-        val stored = prefs.getLong(KEY_TRIAL_START, 0L)
-        val installed = firstInstallTimeMs()
-        return when {
-            stored == 0L -> installed
-            else -> minOf(stored, installed)
-        }
-    }
+    private fun effectiveTrialStartMs(): Long = prefs.getLong(KEY_TRIAL_START, 0L)
 
     fun state(): State {
         if (isPurchased()) return State.PURCHASED
@@ -144,9 +140,8 @@ class TrialManager private constructor(context: Context) {
             if (INSTANCE == null) {
                 synchronized(this) {
                     if (INSTANCE == null) {
-                        INSTANCE = TrialManager(context.applicationContext).also {
-                            it.ensureStarted()
-                        }
+                        // The clock is NOT started here; see startIfNeeded().
+                        INSTANCE = TrialManager(context.applicationContext)
                     }
                 }
             }

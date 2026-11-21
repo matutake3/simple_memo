@@ -11,10 +11,10 @@
 - **Room** で Memo / ChecklistItem / Tag / Template を永続化 (`memos.db`、破壊的マイグレーション禁止)
 - **SharedPreferences** で AppSettings (DataStore は v1 では採用せず、軽量 prefs)
 - **BiometricPrompt** で プライバシーロック (生体 + 端末 PIN フォールバック)
-- **Google Play Billing v7** (`permanent_unlock` ¥250)
+- **Google Play Billing 9.1.0** (`permanent_unlock` ¥250)
 - **14 日トライアル** + AdBlock / Lock の anti-reset 三層防御
 - **SAF (`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`)** で手動バックアップ・復元
-- 起動経路: ランチャーのみ (Phase 1)。ウィジェット / ロック画面通知は v1.1 以降で追加予定
+- 起動経路: ランチャー / ウィジェット 2 種 (テキスト・リスト) / リストの常時表示通知 / 共有からの取り込み / リマインダーの通知 (下の「1.0.8 で足した機能」も参照。このファイルの「ファイル地図」は Phase 1 時点のままで、`widget/` `notification/` `share/` `ai/` `update/` `reminder/` が載っていない)
 
 ---
 
@@ -145,6 +145,31 @@ SPEC §0 / DESIGN_SPEC §2.1 の通り、本アプリはシリーズ規約 (dark
 - 各 Activity の操作前に `TrialManager.get().canEditMemos()` でガード
   → false なら「無料期間が終了したため…」のダイアログを出して操作中断
 - 設定画面の購入カードから復活
+
+**無料期間の起点は「初めて画面を開いた時」**（1.0.8〜。`ThemedActivity.onCreate` / `ShareReceiverActivity` / `QuickAddItemActivity` の `TrialManager.startIfNeeded`）。1.0.7 までは `firstInstallTime` だった。すでに開いたことがある端末は当時記録した開始時刻のまま。`Application.onCreate` で開始しないこと（起動時・WorkManager・ウィジェット・バックアップ復元でも process は立ち上がる）。引き換えに「データを消去」で期間がやり直せる（メモも全部消えるので許容）。
+
+**判定の入っている場所（1.0.8 で数え直した。新しい経路を足したら必ずここに足す）**:
+- 作成: `MainActivity.ensureCanEdit`（作成ボタン・テンプレートから作成・複製・タグ変更・保護・タグ作成）、`ShareReceiverActivity`、`AiImport.startImport`、`QuickAddItemActivity`（ウィジェットの項目追加）、`BackupActivity`（読み込み）
+- 編集: `EditMemoActivity` / `EditChecklistActivity` の `canEdit`（`saveImmediate` と `ensureMemoInserted` の入口でも止める。テンプレート・共有の流し込みが素通りしていたため）、`TagEditDialog`、`TemplateManagerActivity`
+- 期限後も無料のまま: 閲覧・共有・検索・削除・並べ替え・書き出し・チェックの ON/OFF（アプリ内・ウィジェット・通知）
+- 1.0.7 までは一覧画面・タグ・テンプレート・ウィジェットの項目追加に判定が無く、テンプレートを書き換えて長押しすれば期限後もメモを作れた
+
+### 画面が再作成された時のメモの ID
+編集画面は、新規メモを DB に入れた後の ID を `onSaveInstanceState` で引き継ぐ（`STATE_MEMO_ID`）。引き継がないと、回転・プロセス終了からの復帰・スタイル切替のたびに同じメモがもう 1 件できる（1.0.7 までの不具合）。入力欄へ DB の文字を流し込むのは最初の 1 回だけ（`textLoaded` / `titleLoaded`）。保存のたびに流し込むと、その瞬間に打った文字が消える。
+
+### プライバシーロックは ThemedActivity が全画面で掛ける
+1.0.7 までは `MainActivity` にしか無く、ウィジェットや通知から編集画面を直接開くと認証なしで見えた。**新しい画面は必ず `ThemedActivity` を継承する**（継承できない場合は `QuickAddItemActivity` のように自前で `PrivacyLockController.guard` を呼ぶ）。
+
+### 1.0.8 で足した機能 (2026-11)
+- **DB はバージョン 2**。`memos` に `pinned` と `remindAt` を足した (`MemoDatabase.MIGRATION_1_2`)。次に列を足す時は `MIGRATION_2_3` を書く。
+- **一覧カードの 2 行目**: メモは本文の冒頭、リストは「完了数/全数」と未完了の項目。`MainActivity.buildPreviews` が作り、`MemoListAdapter.submit` に渡す。プレビューは `Memo` に含まれないので、変わったカードはアダプタが自分で結び直す。
+- **ピン留め**: どの並び順でも一番上 (全ての `observeBy*` が `pinned DESC` で始まる)。編集画面の右上と、複数選択のフッターから切り替える。
+- **リマインダー**: `reminder/`。正は `memos.remindAt`、AlarmManager はそのコピー。`MemoRepository.insertMemo` / `updateMemo` が必ず `ReminderScheduler.sync` を呼ぶ。DAO を直接使って行を書いた時 (復元) は `rescheduleAll` を呼ぶこと。再起動・アプリ更新・許可の変更後は `ReminderReceiver` が預け直す。通知を出したら `remindAt` を消す (1 回きり)。正確な時刻には `SCHEDULE_EXACT_ALARM` が要る (無ければおおよその時刻)。期限切れ後も、期間中に設定済みの分は鳴らす (設定は編集画面の判定で止まる)。
+- **元に戻す / やり直す**: テキストメモ編集の右上。OS が持つ入力履歴 (`onTextContextMenuItem(android.R.id.undo)`) を呼ぶだけ。
+- **チェックをすべて外す**: リスト編集の下。チェック操作なので期限切れ後も使える。
+- **検索**: タグで絞り込み、「ゴミ箱も探す」、編集から戻ると結果を取り直す。
+- **ダークモード**: 設定の「明るさ」(ライト / ダーク / 自動、既定はライト)。`App.onCreate` と設定画面で `AppCompatDelegate.setDefaultNightMode`。色は `values-night/colors.xml` (基本色は手で決め、18 色は色相を保ったまま暗くした)。**ホーム画面のウィジェットは常にライト**: 背景が固定の drawable なので、文字色は夜用の値を持たない `widget_*` 色を使い、コードで色を計算する時は `WidgetUpdater.lightContext` を通す。`MemoColorUtils` の派生色は、カード色が暗いかどうかで明暗を切り替える。色を足す時は `values/colors.xml` と `values-night/colors.xml` の両方に書く。
+- **バックアップ**: テンプレート・ピン留め・リマインダーも含む。読み込みは「全部読んで検査 → 1 トランザクションで書く」。自動バックアップは `simple_memo_auto_*.json` で新しい 7 個だけ残す。
 
 ### 並び替えモード
 - メイン画面 Toolbar の `ic_sort` で開始

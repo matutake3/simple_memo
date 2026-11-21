@@ -10,6 +10,17 @@ import android.content.SharedPreferences
  */
 enum class StyleMode { STANDARD, STYLISH }
 
+/** Light / dark (1.0.8). LIGHT is the default so existing users see no change. */
+enum class ThemeMode {
+    LIGHT, DARK, SYSTEM;
+
+    fun toNightMode(): Int = when (this) {
+        LIGHT -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
+        DARK -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
+        SYSTEM -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+    }
+}
+
 /**
  * 軽量な app 設定。SharedPreferences ベース (DataStore ではない)。
  * 設定画面のスイッチ類を保存する。
@@ -77,6 +88,12 @@ class AppSettings private constructor(context: Context) {
         }.getOrDefault(StyleMode.STANDARD)
         set(value) { prefs.edit().putString(KEY_STYLE_MODE, value.name).apply() }
 
+    var themeMode: ThemeMode
+        get() = runCatching {
+            ThemeMode.valueOf(prefs.getString(KEY_THEME_MODE, ThemeMode.LIGHT.name) ?: ThemeMode.LIGHT.name)
+        }.getOrDefault(ThemeMode.LIGHT)
+        set(value) { prefs.edit().putString(KEY_THEME_MODE, value.name).apply() }
+
     /** 入力候補チップ行を表示するか。 */
     var suggestionEnabled: Boolean
         get() = prefs.getBoolean(KEY_SUGGESTION_ENABLED, true)
@@ -120,6 +137,7 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_BACKUP_LAST = "backup_last_at"
         private const val KEY_TAG_INITIAL = "tag_initial_on_card"
         private const val KEY_STYLE_MODE = "style_mode"
+        private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_SUGGESTION_BLACKLIST = "suggestion_blacklist"
         private const val KEY_SUGGESTION_ENABLED = "suggestion_enabled"
         private const val KEY_SUGGESTION_MAX = "suggestion_max"

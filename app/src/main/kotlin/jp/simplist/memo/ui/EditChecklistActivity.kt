@@ -68,6 +68,12 @@ class EditChecklistActivity : ThemedActivity() {
     /** observe を多重起動させないためのジョブ参照。 */
     private var memoObserveJob: Job? = null
     private var itemsObserveJob: Job? = null
+    /** タイトル欄へ DB の文字を流し込み済みか (最初の 1 回だけ流す。EditMemoActivity と同じ理由)。 */
+    private var titleLoaded: Boolean = false
+    /** 削除ボタンで閉じる時は、onPause の保存を止める。 */
+    private var deleted: Boolean = false
+    /** Must be a field: it registers a permission launcher before the activity starts. */
+    private val reminderPicker = jp.simplist.memo.reminder.ReminderPicker(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,8 +84,14 @@ class EditChecklistActivity : ThemedActivity() {
         repo = MemoRepository.get(this)
         canEdit = TrialManager.get().canEditMemos()
 
-        memoId = intent.getLongExtra(EditMemoActivity.EXTRA_MEMO_ID, 0L)
-        isNewMemo = memoId == 0L
+        // 画面が作り直された時は、前の画面が作ったリストの ID を引き継ぐ。1.0.7 までは引き継がず、
+        // 項目の無い画面に変わってタイトルだけの別のリストができていた (EditMemoActivity と同じ)。
+        val intentMemoId = intent.getLongExtra(EditMemoActivity.EXTRA_MEMO_ID, 0L)
+        val restoring = savedInstanceState != null
+        memoId = savedInstanceState?.getLong(EditMemoActivity.STATE_MEMO_ID, 0L)?.takeIf { it > 0L }
+            ?: intentMemoId
+        isNewMemo = savedInstanceState?.getBoolean(EditMemoActivity.STATE_IS_NEW) ?: (intentMemoId == 0L)
+        titleLoaded = restoring
         val templateId = intent.getLongExtra(EditMemoActivity.EXTRA_TEMPLATE_ID, 0L)
         val initialTagId = if (intent.hasExtra(EditMemoActivity.EXTRA_INITIAL_TAG_ID))
             intent.getLongExtra(EditMemoActivity.EXTRA_INITIAL_TAG_ID, -1L) else null
@@ -98,9 +110,11 @@ class EditChecklistActivity : ThemedActivity() {
         })
 
         lifecycleScope.launch {
-            if (isNewMemo) {
+            if (memoId == 0L) {
                 // 新規リストはタイトル / 項目が入るまで DB に書かない。
+                // 共有・テンプレートの流し込みは最初の 1 回だけ (復帰時にやると二重に入る)。
                 val (initTitle, items) = when {
+                    restoring -> null to emptyList<String>()
                     // 共有取り込み: パース済みの title + 項目をそのまま seed。
                     !sharedItems.isNullOrEmpty() ->
                         sharedTitle?.takeIf { it.isNotBlank() } to sharedItems.toList()
@@ -123,7 +137,8 @@ class EditChecklistActivity : ThemedActivity() {
                 // 項目0件なのでタップ要素を見せる (まだ observe を始めていないので手動で)
                 binding.emptyTapZone.visibility = android.view.View.VISIBLE
                 // テンプレからの初期内容ありなら即 insert + 項目投入
-                if (!initTitle.isNullOrBlank() || items.isNotEmpty()) {
+                // 無料期間が切れている時は書かない (ensureMemoInserted 側でも止めている)。
+                if (canEdit && (!initTitle.isNullOrBlank() || items.isNotEmpty())) {
                     ensureMemoInserted()
                     if (memoId != 0L && items.isNotEmpty()) {
                         val seeded = items.mapIndexed { i, t ->
@@ -175,11 +190,14 @@ class EditChecklistActivity : ThemedActivity() {
     private fun setupRecycler() {
         adapter = ChecklistItemAdapter(
             onChecked = { item, checked ->
+                // チェックの ON/OFF は無料期間が切れた後も使える (ウィジェットと同じ扱い)。
                 lifecycleScope.launch { repo.setItemChecked(item.id, checked) }
             },
             onTextChanged = { item, text ->
                 if (!canEdit) return@ChecklistItemAdapter
-                lifecycleScope.launch { repo.updateChecklistItem(item.copy(text = text)) }
+                // 文字だけを書く。行ごと書くと、画面が持っている古い並び順やチェック状態で
+                // DB を上書きしてしまう (ドラッグ後に文字を直すと元の位置へ戻る不具合の原因)。
+                lifecycleScope.launch { repo.setChecklistItemText(item.id, text) }
             },
             onEnterPressed = { item -> handleItemEnter(item) },
             onBackspaceOnEmpty = { item -> handleItemBackspaceEmpty(item) },
@@ -196,12 +214,19 @@ class EditChecklistActivity : ThemedActivity() {
         ) {
             override fun isLongPressDragEnabled(): Boolean = false
 
+            /** 無料期間が切れた後はスワイプ削除もドラッグも止める (項目の編集に当たる)。 */
+            override fun getMovementFlags(rv: RecyclerView, vh: RecyclerView.ViewHolder): Int =
+                if (canEdit) super.getMovementFlags(rv, vh) else makeMovementFlags(0, 0)
+
             override fun onMove(
                 rv: RecyclerView,
                 vh: RecyclerView.ViewHolder,
                 target: RecyclerView.ViewHolder,
             ): Boolean {
-                adapter.move(vh.bindingAdapterPosition, target.bindingAdapterPosition)
+                val from = vh.bindingAdapterPosition
+                val to = target.bindingAdapterPosition
+                if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false
+                adapter.move(from, to)
                 return true
             }
 
@@ -248,6 +273,22 @@ class EditChecklistActivity : ThemedActivity() {
 
     private fun wireToolbar() {
         binding.backButton.setOnClickListener { leaveScreen() }
+        binding.pinButton.setOnClickListener {
+            if (!ensureCanEdit()) return@setOnClickListener
+            memo?.let { saveImmediate(it.copy(pinned = !it.pinned)) }
+        }
+        binding.reminderButton.setOnClickListener {
+            if (!ensureCanEdit()) return@setOnClickListener
+            commitTitleNow()
+            val current = memo ?: return@setOnClickListener
+            if (current.title.isNullOrBlank() && currentItems.none { it.text.isNotBlank() }) {
+                android.widget.Toast.makeText(this, R.string.reminder_needs_content, android.widget.Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            reminderPicker.show(current.remindAt) { at ->
+                memo?.let { saveImmediate(it.copy(remindAt = at)) }
+            }
+        }
         binding.colorButton.setOnClickListener {
             if (!ensureCanEdit()) return@setOnClickListener
             ColorPickerBottomSheet.show(supportFragmentManager, memo?.color ?: 0) { picked ->
@@ -278,7 +319,13 @@ class EditChecklistActivity : ThemedActivity() {
             AlertDialog.Builder(this)
                 .setMessage(R.string.delete_memo_confirm)
                 .setPositiveButton(R.string.action_delete) { _, _ ->
-                    lifecycleScope.launch { repo.moveToTrash(memoId); finish() }
+                    deleted = true
+                    saveJob?.cancel()
+                    val id = memoId
+                    lifecycleScope.launch {
+                        if (id != 0L) repo.moveToTrash(id)
+                        finish()
+                    }
                 }
                 .setNegativeButton(R.string.action_cancel, null)
                 .show()
@@ -286,6 +333,17 @@ class EditChecklistActivity : ThemedActivity() {
     }
 
     private fun wireBottom() {
+        // Unchecking is a check operation, so it stays free after the trial (same as toggling one box).
+        binding.uncheckAllButton.setOnClickListener {
+            if (memoId == 0L || currentItems.none { it.checked }) return@setOnClickListener
+            AlertDialog.Builder(this)
+                .setMessage(R.string.uncheck_all_confirm)
+                .setPositiveButton(R.string.action_uncheck) { _, _ ->
+                    lifecycleScope.launch { repo.uncheckAllItems(memoId) }
+                }
+                .setNegativeButton(R.string.action_cancel, null)
+                .show()
+        }
         binding.deleteCheckedButton.setOnClickListener {
             if (!ensureCanEdit()) return@setOnClickListener
             AlertDialog.Builder(this)
@@ -336,8 +394,12 @@ class EditChecklistActivity : ThemedActivity() {
             }
         })
         // タイトルで Enter → 先頭項目を作成 / フォーカス
-        binding.titleEdit.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_DONE) {
+        binding.titleEdit.setOnEditorActionListener { _, actionId, event ->
+            // A hardware / Bluetooth keyboard sends Enter as IME_NULL + key event.
+            val hardwareEnter = actionId == EditorInfo.IME_NULL && event != null &&
+                event.keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
+                event.action == android.view.KeyEvent.ACTION_DOWN
+            if (actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_DONE || hardwareEnter) {
                 if (canEdit) {
                     handleTitleEnter()
                     true
@@ -479,6 +541,8 @@ class EditChecklistActivity : ThemedActivity() {
      * 既に insert 済みなら何もしない。saveMutex で直列化済み。
      */
     private suspend fun ensureMemoInserted() {
+        // 無料期間が切れた後は、どの経路から来ても新しいリストを作らない。
+        if (!canEdit) return
         saveMutex.withLock {
             if (memoId == 0L) {
                 val state = memo ?: return@withLock
@@ -493,20 +557,22 @@ class EditChecklistActivity : ThemedActivity() {
     private fun handleItemEnter(item: ChecklistItem) {
         lifecycleScope.launch {
             val all = repo.getChecklistItems(memoId).sortedBy { it.sortOrder }
-            val targetSortOrder = item.sortOrder + 1
-            // 現在 item.sortOrder + 1 以降にいる項目をすべて +1 ずらして空席を作る
-            val toBump = all.filter { it.sortOrder >= targetSortOrder && it.id != item.id }
-            for (b in toBump) {
-                repo.updateChecklistItem(b.copy(sortOrder = b.sortOrder + 1))
-            }
+            // 並び順は画面の持つ値ではなく DB の今の値を使う (ドラッグ直後は画面側が古い)。
+            val idx = all.indexOfFirst { it.id == item.id }
+            val anchorOrder = if (idx >= 0) all[idx].sortOrder else item.sortOrder
+            val before = if (idx >= 0) all.subList(0, idx + 1) else all
+            val after = if (idx >= 0) all.subList(idx + 1, all.size) else emptyList()
+            // 新しい項目を入れてから、全体の並び順を 1 回のトランザクションで振り直す。
+            // 以前は後ろの項目を 1 件ずつ更新しており、件数ぶんウィジェット更新が走っていた。
             val newId = repo.insertChecklistItem(
                 ChecklistItem(
                     memoId = memoId,
                     text = "",
                     checked = false,
-                    sortOrder = targetSortOrder,
+                    sortOrder = anchorOrder + 1,
                 ),
             )
+            repo.applyChecklistOrder(before.map { it.id } + newId + after.map { it.id })
             adapter.requestFocusForItem(newId)
         }
     }
@@ -594,8 +660,11 @@ class EditChecklistActivity : ThemedActivity() {
     }
 
     private fun renderMemo(m: Memo) {
-        if (binding.titleEdit.text.toString() != (m.title ?: "")) {
-            binding.titleEdit.setText(m.title ?: "")
+        if (!titleLoaded) {
+            titleLoaded = true
+            if (binding.titleEdit.text.toString() != (m.title ?: "")) {
+                binding.titleEdit.setText(m.title ?: "")
+            }
         }
         // ウィジェットと同じ 2 段構成: タイトル = フルカラー / 本文 = 同系の淡色。
         // 色なし (0) のときは本文も paper 同色のまま。
@@ -604,6 +673,12 @@ class EditChecklistActivity : ThemedActivity() {
         binding.titleBlock.setBackgroundColor(cardColor)
         binding.bodyBlock.setBackgroundColor(
             if (m.color == 0) cardColor else MemoColorUtils.lightenForBody(cardColor),
+        )
+        binding.pinButton.setImageResource(if (m.pinned) R.drawable.ic_pin_filled else R.drawable.ic_pin)
+        binding.pinButton.contentDescription =
+            getString(if (m.pinned) R.string.action_unpin else R.string.action_pin)
+        binding.reminderButton.setImageResource(
+            if (m.remindAt != null) R.drawable.ic_bell_filled else R.drawable.ic_bell,
         )
         // 各チェックボックスの縁取り / チェック色も同色に追従させる
         adapter.setMemoCardColor(cardColor)
@@ -623,7 +698,7 @@ class EditChecklistActivity : ThemedActivity() {
     }
 
     private fun commitTitleNow() {
-        if (!canEdit) return
+        if (!canEdit || deleted) return
         val current = memo ?: return
         val title = binding.titleEdit.text?.toString()?.takeIf { it.isNotEmpty() }
         if (current.title == title) return
@@ -643,6 +718,7 @@ class EditChecklistActivity : ThemedActivity() {
     }
 
     private fun saveImmediate(updated: Memo) {
+        if (!canEdit) return
         memo = updated
         // まだ insert されていない時点では Flow からの再描画が来ないので手動で render。
         if (memoId == 0L) renderMemo(updated)
@@ -671,8 +747,15 @@ class EditChecklistActivity : ThemedActivity() {
         return false
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putLong(EditMemoActivity.STATE_MEMO_ID, memoId)
+        outState.putBoolean(EditMemoActivity.STATE_IS_NEW, isNewMemo)
+    }
+
     override fun onPause() {
         super.onPause()
+        if (deleted) return
         if (isFinishing && discardIfEmpty()) return
         commitTitleNow()
     }

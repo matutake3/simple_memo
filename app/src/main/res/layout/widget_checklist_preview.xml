@@ -21,7 +21,7 @@
                 android:text="買い物リスト"
                 android:textSize="13sp"
                 android:fontFamily="@font/inter_medium"
-                android:textColor="@color/ink" />
+                android:textColor="@color/widget_ink" />
         </FrameLayout>
 
         <LinearLayout
@@ -42,7 +42,7 @@
                     android:src="@drawable/ic_check_box" android:layout_gravity="center_vertical" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginStart="8dp" android:text="卵" android:textSize="12sp"
-                    android:textColor="@color/ink" android:layout_gravity="center_vertical" />
+                    android:textColor="@color/widget_ink" android:layout_gravity="center_vertical" />
             </LinearLayout>
             <LinearLayout
                 android:layout_width="match_parent"
@@ -53,7 +53,7 @@
                     android:src="@drawable/ic_check_box" android:layout_gravity="center_vertical" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginStart="8dp" android:text="牛乳" android:textSize="12sp"
-                    android:textColor="@color/ink" android:layout_gravity="center_vertical" />
+                    android:textColor="@color/widget_ink" android:layout_gravity="center_vertical" />
             </LinearLayout>
             <LinearLayout
                 android:layout_width="match_parent"
@@ -64,7 +64,7 @@
                     android:src="@drawable/ic_check_box_filled" android:layout_gravity="center_vertical" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginStart="8dp" android:text="パン" android:textSize="12sp"
-                    android:textColor="@color/graphite_dim" android:layout_gravity="center_vertical" />
+                    android:textColor="@color/widget_graphite_dim" android:layout_gravity="center_vertical" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

@@ -74,13 +74,25 @@ object MemoColorUtils {
         else -> R.color.color_default_stylish
     }
 
+    /**
+     * true when the card color itself is dark (= dark mode palette). The helpers below
+     * take a color, not a Context, so they decide by the color: on a dark card the
+     * "derived" colors must be light, on a pastel card dark.
+     */
+    private fun isDark(@ColorInt color: Int): Boolean = ColorUtils.calculateLuminance(color) < 0.2
+
     /** カード色から、その上に重ねるアイコン・★・強調文字の色を計算。 */
     @ColorInt
     fun darkenForOnSurface(@ColorInt cardColor: Int): Int {
         val hsl = FloatArray(3)
         ColorUtils.colorToHSL(cardColor, hsl)
-        hsl[1] = 0.55f
-        hsl[2] = 0.30f
+        if (isDark(cardColor)) {
+            hsl[1] = 0.40f
+            hsl[2] = 0.78f
+        } else {
+            hsl[1] = 0.55f
+            hsl[2] = 0.30f
+        }
         return ColorUtils.HSLToColor(hsl)
     }
 
@@ -90,6 +102,8 @@ object MemoColorUtils {
      */
     @ColorInt
     fun lightenForBody(@ColorInt cardColor: Int): Int {
+        // Dark palette: the body sits a little darker than the title band, not whiter.
+        if (isDark(cardColor)) return ColorUtils.blendARGB(cardColor, 0xFF1C1B19.toInt(), 0.45f)
         return ColorUtils.blendARGB(cardColor, Color.WHITE, 0.55f)
     }
 
@@ -108,7 +122,7 @@ object MemoColorUtils {
         val hsl = FloatArray(3)
         ColorUtils.colorToHSL(cardColor, hsl)
         hsl[1] = 0.45f
-        hsl[2] = 0.30f
+        hsl[2] = if (isDark(cardColor)) 0.82f else 0.30f
         return ColorUtils.HSLToColor(hsl)
     }
 

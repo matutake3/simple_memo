@@ -2,6 +2,7 @@ package jp.simplist.memo.data
 
 import android.content.Context
 import jp.simplist.memo.notification.ChecklistNotificationsManager
+import jp.simplist.memo.reminder.ReminderScheduler
 import jp.simplist.memo.widget.WidgetUpdater
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -75,10 +76,27 @@ class MemoRepository private constructor(context: Context) {
     suspend fun getFrequentChecklistTexts(limit: Int = 20): List<String> =
         checklistDao.getFrequentTexts(limit)
 
-    suspend fun insertMemo(memo: Memo): Long = memoDao.insert(memo)
+    suspend fun insertMemo(memo: Memo): Long = guarded {
+        val id = memoDao.insert(memo)
+        ReminderScheduler.sync(appContext, id, memo.remindAt)
+        id
+    }
     suspend fun updateMemo(memo: Memo) = guarded {
         memoDao.update(memo.copy(updatedAt = System.currentTimeMillis()))
+        // Every whole-row write re-syncs the alarm, so the alarm can never
+        // disagree with the remindAt column.
+        ReminderScheduler.sync(appContext, memo.id, memo.remindAt)
         broadcastChange(memo.id)
+    }
+    suspend fun setPinned(id: Long, pinned: Boolean) = memoDao.setPinned(id, pinned)
+    /** Called by ReminderReceiver after the notification was posted. */
+    suspend fun clearReminder(id: Long) = memoDao.setRemindAt(id, null)
+    suspend fun getMemosWithReminders(): List<Memo> = memoDao.getWithReminders()
+    suspend fun getAllTrash(): List<Memo> = memoDao.getAllTrash()
+    fun observeAllChecklistItems(): Flow<List<ChecklistItem>> = checklistDao.observeAll()
+    suspend fun uncheckAllItems(memoId: Long) = guarded {
+        checklistDao.uncheckAllFor(memoId)
+        broadcastChange(memoId)
     }
     suspend fun moveToTrash(id: Long) = guarded {
         memoDao.moveToTrash(id)
@@ -130,6 +148,11 @@ class MemoRepository private constructor(context: Context) {
         checklistDao.deleteCheckedFor(memoId)
         broadcastChange(memoId)
     }
+    suspend fun setChecklistItemText(id: Long, text: String) = guarded {
+        checklistDao.setText(id, text)
+        unblacklistIfPresent(text)
+        checklistDao.getMemoIdFor(id)?.let { broadcastChange(it) }
+    }
     suspend fun setItemChecked(id: Long, checked: Boolean) = guarded {
         checklistDao.setChecked(id, checked)
         // memoId はこの API のシグネチャに無いので逆引き。widget / 通知の即時反映に必要。
@@ -140,9 +163,9 @@ class MemoRepository private constructor(context: Context) {
         items.forEach { unblacklistIfPresent(it.text) }
         broadcastChange(memoId)
     }
-    suspend fun applyChecklistOrder(orderedIds: List<Long>) {
+    suspend fun applyChecklistOrder(orderedIds: List<Long>) = guarded {
         checklistDao.applyOrder(orderedIds)
-        // 並び替えは memoId が分からないので、ウィジェット側で onUpdate / 次の操作で同期される。
+        orderedIds.firstOrNull()?.let { checklistDao.getMemoIdFor(it) }?.let { broadcastChange(it) }
     }
 
     companion object {

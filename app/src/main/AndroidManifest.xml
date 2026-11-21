@@ -23,6 +23,13 @@
     <uses-permission android:name="com.android.vending.BILLING" />
 
     <!-- ============================================================
+         Reminders (1.0.8): exact alarms so a memo reminder fires on time.
+         User-grantable special access on Android 14+; without it the
+         reminder still fires, only later (inexact alarm).
+         ============================================================ -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
+    <!-- ============================================================
          Backup ファイル選択 (SAF) は Manifest 宣言不要
          ============================================================ -->
 
@@ -182,6 +189,17 @@
             android:enabled="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- リマインダー: 時刻になった時の通知と、再起動・更新・許可変更の後のアラーム預け直し -->
+        <receiver
+            android:name=".reminder.ReminderReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
 

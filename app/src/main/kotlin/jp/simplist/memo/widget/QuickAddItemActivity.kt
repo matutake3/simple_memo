@@ -42,6 +42,16 @@ class QuickAddItemActivity : AppCompatActivity() {
             finish(); return
         }
 
+        // ウィジェットから初めて使う人もいるので、ここでも無料期間の時計を始める。
+        val trial = jp.simplist.memo.trial.TrialManager.get()
+        trial.startIfNeeded()
+        // 項目の追加は「編集」。無料期間が切れた後はここからも足せない (1.0.7 までは足せた)。
+        // チェックの ON/OFF だけは ChecklistToggleReceiver で引き続き無料。
+        if (!trial.canEditMemos()) {
+            android.widget.Toast.makeText(this, R.string.trial_locked_message, android.widget.Toast.LENGTH_LONG).show()
+            finish(); return
+        }
+
         setContentView(R.layout.activity_quick_add_item)
 
         val titleView = findViewById<TextView>(R.id.quickAddTitle)
@@ -75,12 +85,23 @@ class QuickAddItemActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // プライバシーロック: この画面は ThemedActivity を継承していないので自前で呼ぶ。
+        // 失敗・キャンセル時は guard が finishAffinity する。
+        jp.simplist.memo.privacy.PrivacyLockController.guard(this) {}
+    }
+
     private fun commitAndClose(rawText: String) {
         val text = rawText.trim()
         if (text.isEmpty()) { finish(); return }
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 val repo = MemoRepository.get(this@QuickAddItemActivity)
+                // 復元の上書きなどでメモが無くなっていると、外部キー違反で強制終了する。
+                // ウィジェットの表示が古いだけなので、何もせず閉じる。
+                val memo = repo.getMemo(memoId)
+                if (memo == null || memo.deletedAt != null) return@withContext
                 val existing = repo.getChecklistItems(memoId)
                 val nextOrder = (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1
                 repo.insertChecklistItem(

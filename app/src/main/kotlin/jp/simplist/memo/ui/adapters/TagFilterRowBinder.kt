@@ -44,6 +44,8 @@ sealed class TagFilterSelection {
  */
 class TagFilterRowBinder(
     private val container: LinearLayout,
+    /** false on screens that only filter (search): hides the trailing "+ add" chip. */
+    private val showAdd: Boolean = true,
     private val onSelected: (TagFilterSelection) -> Unit,
 ) {
     fun bind(tags: List<Tag>, selected: TagFilterSelection) {
@@ -61,8 +63,10 @@ class TagFilterRowBinder(
                 onSelected(TagFilterSelection.Specific(tag.id))
             }
         }
-        addChip(ctx, ctx.getString(R.string.filter_add), false, null) {
-            onSelected(TagFilterSelection.Add)
+        if (showAdd) {
+            addChip(ctx, ctx.getString(R.string.filter_add), false, null) {
+                onSelected(TagFilterSelection.Add)
+            }
         }
     }
 

@@ -25,6 +25,47 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             app:tint="@color/ink_secondary"
             android:contentDescription="@string/action_back" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageButton
+            android:id="@+id/undoButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:src="@drawable/ic_undo"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            app:tint="@color/ink_secondary"
+            android:contentDescription="@string/action_undo" />
+
+        <ImageButton
+            android:id="@+id/redoButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:src="@drawable/ic_redo"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            app:tint="@color/ink_secondary"
+            android:contentDescription="@string/action_redo" />
+
+        <ImageButton
+            android:id="@+id/reminderButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:src="@drawable/ic_bell"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            app:tint="@color/ink_secondary"
+            android:contentDescription="@string/action_reminder" />
+
+        <ImageButton
+            android:id="@+id/pinButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:src="@drawable/ic_pin"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            app:tint="@color/ink_secondary"
+            android:contentDescription="@string/action_pin" />
     </LinearLayout>
 
     <View style="@style/HairLine" android:background="?attr/colorHair" />

@@ -220,6 +220,16 @@
                 android:paddingBottom="14dp">
 
                 <ImageButton
+                    android:id="@+id/msPinButton"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:src="@drawable/ic_pin"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="@color/ink_secondary"
+                    android:contentDescription="@string/action_pin" />
+
+                <ImageButton
                     android:id="@+id/msTagButton"
                     android:layout_width="0dp"
                     android:layout_height="44dp"

@@ -25,7 +25,7 @@ class ChecklistRemoteViewsService : RemoteViewsService() {
 
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
         val memoId = intent.getLongExtra(EXTRA_MEMO_ID, 0L)
-        return Factory(applicationContext, memoId)
+        return Factory(WidgetUpdater.lightContext(applicationContext), memoId)
     }
 
     private class Factory(
@@ -35,7 +35,7 @@ class ChecklistRemoteViewsService : RemoteViewsService() {
 
         private var items: List<ChecklistItem> = emptyList()
         /** チェックボックスの tint 色。メモ色から導出 (色なしはインク系)。reload で更新。 */
-        private var checkboxTint: Int = context.getColor(R.color.ink_secondary)
+        private var checkboxTint: Int = context.getColor(R.color.widget_ink_secondary)
 
         override fun onCreate() { reload() }
 
@@ -53,7 +53,7 @@ class ChecklistRemoteViewsService : RemoteViewsService() {
             // 色なし (0) は背景がほぼ白でチェックボックスが埋もれるため、インク系で塗る。
             val color = runBlocking { repo.getMemo(memoId) }?.color ?: 0
             checkboxTint = if (color == 0) {
-                context.getColor(R.color.ink_secondary)
+                context.getColor(R.color.widget_ink_secondary)
             } else {
                 MemoColorUtils.darkenForOnSurface(MemoColorUtils.resolve(context, color))
             }
@@ -84,7 +84,7 @@ class ChecklistRemoteViewsService : RemoteViewsService() {
             views.setInt(R.id.itemCheck, "setColorFilter", checkboxTint)
             views.setTextColor(
                 R.id.itemText,
-                context.getColor(if (item.checked) R.color.graphite_dim else R.color.ink),
+                context.getColor(if (item.checked) R.color.widget_graphite_dim else R.color.widget_ink),
             )
             // チェックボックス + テキスト = チェック反転。
             val toggleFillIn = Intent().apply {

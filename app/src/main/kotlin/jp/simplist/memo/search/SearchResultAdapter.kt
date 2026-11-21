@@ -22,6 +22,8 @@ data class SearchHit(
     val combinedText: String,
     val matchIndex: Int,
     val matchLength: Int,
+    /** true = the memo is in the trash (found via "search the trash too"). */
+    val inTrash: Boolean = false,
 )
 
 class SearchResultAdapter(
@@ -55,7 +57,13 @@ class SearchResultAdapter(
                 MemoType.CHECKLIST -> "(無題のリスト)"
             }
             binding.snippet.text = buildSnippet(hit, derived)
-            binding.timestamp.text = TimeFormat.relative(memo.updatedAt)
+            val time = TimeFormat.relative(memo.updatedAt)
+            binding.timestamp.text = if (hit.inTrash) {
+                ctx.getString(R.string.search_in_trash) + ctx.getString(R.string.preview_separator) + time
+            } else {
+                time
+            }
+            binding.root.alpha = if (hit.inTrash) 0.6f else 1f
             binding.root.setOnClickListener { onClick(hit) }
         }
 

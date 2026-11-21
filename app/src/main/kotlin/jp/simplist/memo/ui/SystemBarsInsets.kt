@@ -13,7 +13,13 @@ import androidx.core.view.WindowInsetsCompat
 fun View.applySystemBarsInsets() {
     ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
         val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-        v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+        // Under enforced edge-to-edge (Android 15+ with targetSdk 35+) adjustResize no
+        // longer shrinks the window, so the keyboard would cover the bottom of a
+        // long memo or the last checklist rows. Pad by the keyboard height too.
+        // On older versions the system consumes the IME inset before it gets
+        // here, so this is 0 there and nothing changes.
+        val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+        v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
         insets
     }
 }

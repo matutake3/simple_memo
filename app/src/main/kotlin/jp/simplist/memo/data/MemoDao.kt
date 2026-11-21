@@ -12,11 +12,11 @@ import kotlinx.coroutines.flow.Flow
 interface MemoDao {
 
     /** 更新日順 (デフォルト)。最後に編集したメモを上に。 */
-    @Query("SELECT * FROM memos WHERE deletedAt IS NULL ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM memos WHERE deletedAt IS NULL ORDER BY pinned DESC, updatedAt DESC")
     fun observeByUpdated(): Flow<List<Memo>>
 
     /** 作成日順。新しく作ったメモを上に。 */
-    @Query("SELECT * FROM memos WHERE deletedAt IS NULL ORDER BY createdAt DESC")
+    @Query("SELECT * FROM memos WHERE deletedAt IS NULL ORDER BY pinned DESC, createdAt DESC")
     fun observeByCreated(): Flow<List<Memo>>
 
     /**
@@ -28,6 +28,7 @@ interface MemoDao {
         SELECT * FROM memos
         WHERE deletedAt IS NULL
         ORDER BY
+          pinned DESC,
           CASE WHEN title IS NULL OR title = '' THEN 1 ELSE 0 END,
           title COLLATE NOCASE ASC,
           updatedAt DESC
@@ -36,19 +37,21 @@ interface MemoDao {
     fun observeByTitle(): Flow<List<Memo>>
 
     /** 重要度順。★が多いものを上に、同点は updatedAt DESC。 */
-    @Query("SELECT * FROM memos WHERE deletedAt IS NULL ORDER BY priority DESC, updatedAt DESC")
+    @Query("SELECT * FROM memos WHERE deletedAt IS NULL ORDER BY pinned DESC, priority DESC, updatedAt DESC")
     fun observeByPriority(): Flow<List<Memo>>
 
     /**
      * カスタム並び替え: ユーザーがドラッグして決めた sortOrder で並べる。
-     * sortOrder 未設定のメモは下段に updatedAt DESC で。
+     * sortOrder 未設定のメモ (= 並べ替えた後に作ったメモ) は上段に updatedAt DESC で。
+     * 1.0.7 までは下段で、新しく作ったメモが一覧の一番下に出て「保存されていない」ように見えた。
      */
     @Query(
         """
         SELECT * FROM memos
         WHERE deletedAt IS NULL
         ORDER BY
-          CASE WHEN sortOrder IS NULL THEN 1 ELSE 0 END,
+          pinned DESC,
+          CASE WHEN sortOrder IS NULL THEN 0 ELSE 1 END,
           sortOrder ASC,
           updatedAt DESC
         """
@@ -105,6 +108,18 @@ interface MemoDao {
 
     @Query("UPDATE memos SET sortOrder = :sortOrder WHERE id = :id")
     suspend fun setSortOrder(id: Long, sortOrder: Int)
+
+    @Query("UPDATE memos SET pinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: Long, pinned: Boolean)
+
+    @Query("UPDATE memos SET remindAt = :remindAt WHERE id = :id")
+    suspend fun setRemindAt(id: Long, remindAt: Long?)
+
+    @Query("SELECT * FROM memos WHERE remindAt IS NOT NULL AND deletedAt IS NULL")
+    suspend fun getWithReminders(): List<Memo>
+
+    @Query("SELECT * FROM memos WHERE deletedAt IS NOT NULL")
+    suspend fun getAllTrash(): List<Memo>
 
     @Query("UPDATE memos SET tagId = NULL WHERE tagId = :tagId")
     suspend fun clearTagFromMemos(tagId: Long)

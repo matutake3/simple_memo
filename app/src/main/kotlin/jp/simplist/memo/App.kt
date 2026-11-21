@@ -28,10 +28,18 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Light / dark for every Activity. Must run before the first Activity is created.
+        androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(
+            jp.simplist.memo.data.AppSettings.get(this).themeMode.toNightMode(),
+        )
         jp.simplist.memo.update.UpdateCheckWorker.schedule(this)
         TrialManager.initialize(this)
         createChecklistChannel()
         createTrialExpiredChannel()
+        createReminderChannel()
+        // Alarms do not survive a force-stop; hand every stored reminder back
+        // to AlarmManager whenever the process comes up.
+        bgScope.launch { jp.simplist.memo.reminder.ReminderScheduler.rescheduleAll(this@App) }
         Presets.seedIfNeeded(this, bgScope)
         purgeExpiredTrash()
     }
@@ -76,7 +84,21 @@ class App : Application() {
         nm.createNotificationChannel(channel)
     }
 
+    private fun createReminderChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        val channel = NotificationChannel(
+            CHANNEL_REMINDER,
+            getString(R.string.notif_channel_reminder),
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = getString(R.string.notif_channel_reminder_desc)
+        }
+        nm.createNotificationChannel(channel)
+    }
+
     companion object {
+        const val CHANNEL_REMINDER = "reminder_v1"
         const val CHANNEL_CHECKLIST = "checklist_lockscreen_v2"
         /** 旧チャンネル ID。重要度を変更できないため新規 ID で作り直す際の clean-up 用。 */
         const val CHANNEL_CHECKLIST_V1_LEGACY = "checklist_lockscreen_v1"

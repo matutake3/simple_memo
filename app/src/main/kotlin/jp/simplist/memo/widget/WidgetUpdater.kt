@@ -53,6 +53,18 @@ object WidgetUpdater {
         notifyMemoChanged(context, memoId)
     }
 
+    /**
+     * Widgets keep their light pastel look in dark mode (their backgrounds are fixed
+     * drawables). Colors computed in code for a widget must therefore be resolved
+     * with night mode forced off, whatever the system or the app setting says.
+     */
+    fun lightContext(context: Context): Context {
+        val config = android.content.res.Configuration(context.resources.configuration)
+        config.uiMode = (config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
+            android.content.res.Configuration.UI_MODE_NIGHT_NO
+        return context.createConfigurationContext(config)
+    }
+
     private fun isStylish(context: Context): Boolean =
         AppSettings.get(context).styleMode == StyleMode.STYLISH
 

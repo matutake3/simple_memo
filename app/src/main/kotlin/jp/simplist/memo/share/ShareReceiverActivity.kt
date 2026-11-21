@@ -45,6 +45,9 @@ class ShareReceiverActivity : Activity() {
             return
         }
 
+        // 共有から初めてアプリを使う人もいるので、ここでも無料期間の時計を始める。
+        TrialManager.get().startIfNeeded()
+
         // トライアル切れ後は新規作成不可。閲覧・共有は無料継続だが取り込み (= 作成) は弾く。
         if (!TrialManager.get().canCreateMemos()) {
             Toast.makeText(this, R.string.trial_locked_message, Toast.LENGTH_LONG).show()

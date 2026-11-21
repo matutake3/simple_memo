@@ -181,7 +181,13 @@ class ChecklistItemAdapter(
         private val parent: ChecklistItemAdapter,
     ) : RecyclerView.ViewHolder(binding.root) {
 
+        /**
+         * bind 時点の項目。文字だけの変更では結び直さないため、text / sortOrder / checked は
+         * 古いことがある。**id 以外を DB への書き込みに使わないこと。**
+         */
         private var current: ChecklistItem? = null
+        /** 最後に保存へ回した文字 (初期値は bind 時の文字)。 */
+        private var lastSentText: String = ""
         private var watcher: TextWatcher? = null
 
         @Suppress("ClickableViewAccessibility")
@@ -197,6 +203,7 @@ class ChecklistItemAdapter(
             onMultilinePaste: (ChecklistItem, CharSequence) -> Boolean,
         ) {
             current = item
+            lastSentText = item.text
 
             // 既存 watcher を外してから text を更新 (誤発火防止)
             watcher?.let { binding.itemEdit.removeTextChangedListener(it) }
@@ -231,7 +238,12 @@ class ChecklistItemAdapter(
                 override fun afterTextChanged(s: Editable?) {
                     val cur = current ?: return
                     val text = s?.toString().orEmpty()
-                    if (text == cur.text) return
+                    // 比べる相手は「最後に保存へ回した文字」。bind 時の文字 (cur.text) と比べると、
+                    // 1 文字足して消した時に「変化なし」と判断して保存を飛ばし、DB には
+                    // 足した文字が残ったままになる (1.0.7 までの不具合)。文字だけの変更では
+                    // 行を結び直さないので、cur は古いままである点に注意。
+                    if (text == lastSentText) return
+                    lastSentText = text
                     onTextChanged(cur, text)
                 }
             }
@@ -239,8 +251,12 @@ class ChecklistItemAdapter(
             watcher = w
 
             // Enter で次の項目を追加
-            binding.itemEdit.setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_DONE) {
+            binding.itemEdit.setOnEditorActionListener { _, actionId, event ->
+                // A hardware / Bluetooth keyboard sends Enter as IME_NULL + key event.
+                val hardwareEnter = actionId == EditorInfo.IME_NULL && event != null &&
+                    event.keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
+                    event.action == android.view.KeyEvent.ACTION_DOWN
+                if (actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_DONE || hardwareEnter) {
                     val cur = current ?: return@setOnEditorActionListener false
                     if (!canEdit) return@setOnEditorActionListener false
                     onEnterPressed(cur)
@@ -271,7 +287,8 @@ class ChecklistItemAdapter(
             }
 
             binding.itemEdit.isEnabled = canEdit
-            binding.checkbox.isEnabled = canEdit
+            // チェックの ON/OFF は無料期間が切れた後も使える (ウィジェット・通知と同じ扱い)。
+            binding.checkbox.isEnabled = true
             binding.dragHandle.visibility = if (canEdit) View.VISIBLE else View.GONE
         }
 

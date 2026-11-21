@@ -23,6 +23,19 @@ object TimeFormat {
         return dateFmt.format(Date(epochMs))
     }
 
+    private val shortDateFmt = SimpleDateFormat("M/d HH:mm", Locale.getDefault())
+
+    /** リマインダー表示用の短い形式: 「今日 HH:mm / 明日 HH:mm / M/d HH:mm」。 */
+    fun short(epochMs: Long): String {
+        val date = Calendar.getInstance().apply { timeInMillis = epochMs }
+        fun sameDayAs(c: Calendar) = c[Calendar.YEAR] == date[Calendar.YEAR] &&
+            c[Calendar.DAY_OF_YEAR] == date[Calendar.DAY_OF_YEAR]
+        if (sameDayAs(Calendar.getInstance())) return "今日 ${timeFmt.format(Date(epochMs))}"
+        val tomorrow = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1) }
+        if (sameDayAs(tomorrow)) return "明日 ${timeFmt.format(Date(epochMs))}"
+        return shortDateFmt.format(Date(epochMs))
+    }
+
     /** ゴミ箱の「あと N 日」表示用。 */
     fun daysRemainingFromTrash(deletedAtMs: Long, retentionMs: Long): Int {
         val expireAt = deletedAtMs + retentionMs

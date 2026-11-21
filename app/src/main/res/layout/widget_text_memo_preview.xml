@@ -22,7 +22,7 @@
                 android:text="メモのタイトル"
                 android:textSize="14sp"
                 android:fontFamily="@font/inter_medium"
-                android:textColor="@color/ink"
+                android:textColor="@color/widget_ink"
                 android:singleLine="true"
                 android:ellipsize="end" />
         </FrameLayout>
@@ -41,7 +41,7 @@
                 android:text="ホーム画面でメモの本文を確認できます。"
                 android:textSize="12sp"
                 android:fontFamily="@font/inter_regular"
-                android:textColor="@color/ink_secondary"
+                android:textColor="@color/widget_ink_secondary"
                 android:maxLines="3"
                 android:ellipsize="end" />
         </FrameLayout>

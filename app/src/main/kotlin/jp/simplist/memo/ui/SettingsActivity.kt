@@ -87,6 +87,26 @@ class SettingsActivity : ThemedActivity() {
             }
         }
 
+        // 明るさ: ライト / ダーク / 端末に合わせる。切り替えると全画面が自動で再作成される。
+        binding.themeRadioGroup.check(
+            when (settings.themeMode) {
+                jp.simplist.memo.data.ThemeMode.LIGHT -> R.id.themeRadioLight
+                jp.simplist.memo.data.ThemeMode.DARK -> R.id.themeRadioDark
+                jp.simplist.memo.data.ThemeMode.SYSTEM -> R.id.themeRadioSystem
+            },
+        )
+        binding.themeRadioGroup.setOnCheckedChangeListener { _, checkedId ->
+            val newMode = when (checkedId) {
+                R.id.themeRadioDark -> jp.simplist.memo.data.ThemeMode.DARK
+                R.id.themeRadioSystem -> jp.simplist.memo.data.ThemeMode.SYSTEM
+                else -> jp.simplist.memo.data.ThemeMode.LIGHT
+            }
+            if (newMode != settings.themeMode) {
+                settings.themeMode = newMode
+                androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(newMode.toNightMode())
+            }
+        }
+
         // ★順スイッチは廃止 (メイン画面の ⇅ 並び替え機能に統合)
 
         // タグマーク表示
@@ -225,11 +245,13 @@ class SettingsActivity : ThemedActivity() {
             }
             else -> {
                 binding.purchaseTitle.setText(R.string.trial_title)
-                val days = tm.remainingDays()
-                binding.purchaseSummary.text = if (days > 0) {
-                    getString(R.string.trial_remaining_days, days)
+                // Round days up (as people say it): right after the first open this
+                // used to read "13 days left" for a 14-day trial.
+                val hours = tm.remainingHours()
+                binding.purchaseSummary.text = if (hours > 24) {
+                    getString(R.string.trial_remaining_days, (hours + 23) / 24)
                 } else {
-                    getString(R.string.trial_remaining_hours, tm.remainingHours())
+                    getString(R.string.trial_remaining_hours, hours)
                 }
                 binding.purchaseButton.text = billing?.formattedPrice()?.let { "永続版を購入 $it" }
                     ?: getString(R.string.trial_purchase_button)
