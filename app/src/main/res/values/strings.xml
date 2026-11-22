@@ -172,12 +172,12 @@
     <string name="trial_title">無料期間中</string>
     <string name="trial_remaining_days">残り %1$d 日</string>
     <string name="trial_remaining_hours">残り %1$d 時間</string>
-    <string name="trial_purchase_button">永続版を購入 ¥250</string>
+    <string name="trial_purchase_button">買い切りで購入 ¥250</string>
     <string name="trial_expired_title">無料期間が終了しました</string>
-    <string name="trial_expired_desc">新規メモの作成・編集には永続版が必要です。既存メモは引き続き閲覧・共有できます。</string>
-    <string name="trial_purchased_title">永続版 ありがとうございます</string>
+    <string name="trial_expired_desc">新しいメモの作成と編集には、買い切りの購入が必要です。今あるメモは引き続き閲覧・共有できます。</string>
+    <string name="trial_purchased_title">購入済み ありがとうございます</string>
     <string name="trial_purchased_desc">全機能をご利用いただけます</string>
-    <string name="trial_locked_message">無料期間が終了したため、編集・新規作成は永続版のご購入が必要です</string>
+    <string name="trial_locked_message">無料期間が終了しました。編集と新規作成には、買い切りの購入（¥250）が必要です</string>
 
     <!-- Trash -->
     <string name="trash_desc">7日間経過したメモは自動的に完全削除されます</string>

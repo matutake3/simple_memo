@@ -244,7 +244,7 @@ class SettingsActivity : ThemedActivity() {
             tm.state() == TrialManager.State.EXPIRED -> {
                 binding.purchaseTitle.setText(R.string.trial_expired_title)
                 binding.purchaseSummary.setText(R.string.trial_expired_desc)
-                binding.purchaseButton.text = billing?.formattedPrice()?.let { "永続版を購入 $it" }
+                binding.purchaseButton.text = billing?.formattedPrice()?.let { "買い切りで購入 $it" }
                     ?: getString(R.string.trial_purchase_button)
                 binding.purchaseButton.visibility = View.VISIBLE
             }
@@ -258,7 +258,7 @@ class SettingsActivity : ThemedActivity() {
                 } else {
                     getString(R.string.trial_remaining_hours, hours)
                 }
-                binding.purchaseButton.text = billing?.formattedPrice()?.let { "永続版を購入 $it" }
+                binding.purchaseButton.text = billing?.formattedPrice()?.let { "買い切りで購入 $it" }
                     ?: getString(R.string.trial_purchase_button)
                 binding.purchaseButton.visibility = View.VISIBLE
             }
