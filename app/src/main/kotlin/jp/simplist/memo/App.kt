@@ -22,9 +22,21 @@ import java.util.concurrent.TimeUnit
  * 初回起動時にプリセット (タグ 3 + テンプレ 5) を投入。
  * 起動毎に 7 日経過したゴミ箱メモを完全削除 (idempotent)。
  */
-class App : Application() {
+class App : Application(), androidx.work.Configuration.Provider {
 
     private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // 空き 0 で WorkManager が自分の DB を開けず、WM.task スレッドで例外を投げて
+    // 起動のたびに強制終了していた (12-19 エミュレーター実測)。WorkManager の初期化の
+    // 失敗はここで受けて記録し、アプリ本体は動かし続ける (更新確認が止まるだけ)。
+    override val workManagerConfiguration: androidx.work.Configuration
+        get() = androidx.work.Configuration.Builder()
+            .setInitializationExceptionHandler { t ->
+                runCatching {
+                    jp.simplist.memo.diagnostic.DiagnosticLogger.get(this).logError("workmanager_init_failed", t)
+                }
+            }
+            .build()
 
     override fun onCreate() {
         super.onCreate()
@@ -44,7 +56,6 @@ class App : Application() {
         // Alarms do not survive a force-stop; hand every stored reminder back
         // to AlarmManager whenever the process comes up.
         bgScope.launch { jp.simplist.memo.reminder.ReminderScheduler.rescheduleAll(this@App) }
-        Presets.seedIfNeeded(this, bgScope)
         purgeExpiredTrash()
     }
 
@@ -52,6 +63,9 @@ class App : Application() {
         bgScope.launch {
             // DB を開いた結果を先に残す。マイグレーション失敗はここで最初に表に出る。
             logDbOpen()
+            // DB を開いた後に投入する。開いた時に再作成されていれば (初回・壊れて再作成)
+            // MemoDatabase の onCreate が presetsSeeded を false にしているので、ここで入る。
+            Presets.seedIfNeeded(this@App, bgScope)
             val retention = TimeUnit.DAYS.toMillis(TRASH_RETENTION_DAYS)
             try {
                 MemoRepository.get(this@App).purgeExpired(retention)

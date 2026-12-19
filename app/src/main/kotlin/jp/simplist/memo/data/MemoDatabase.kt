@@ -53,6 +53,9 @@ abstract class MemoDatabase : RoomDatabase() {
                     // 新しく作られた = 初回起動か、データが消えた後。「メモが全部消えた」報告の決め手。
                     override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                         jp.simplist.memo.diagnostic.DiagnosticLogger.peek()?.log("db_created", "to" to 2)
+                        // 再作成された DB はタグもテンプレも 0 件。presetsSeeded が true のままだと
+                        // 二度と入らなかった (壊れて再作成された端末でタグ・テンプレが空のまま)。
+                        AppSettings.get(context.applicationContext).presetsSeeded = false
                     }
                 })
                 .build()
