@@ -34,10 +34,14 @@ class BackupManager(private val context: Context) {
     private val repo = MemoRepository.get(context)
     private val tagRepo = TagRepository.get(context)
     private val db = MemoDatabase.get(context)
+    private val diag = jp.simplist.memo.diagnostic.DiagnosticLogger.get(context)
+
+    /** 書き出した量。件数とバイト数だけ (中身は持たない)。 */
+    data class ExportStats(val memos: Int, val items: Int, val tags: Int, val templates: Int, val bytes: Int)
 
     // === Export ===
 
-    suspend fun exportJson(uri: Uri) {
+    suspend fun exportJson(uri: Uri): ExportStats {
         val memos = db.memoDao().getAllActive()
         val tags = tagRepo.getAll()
         val itemsByMemo = mutableMapOf<Long, List<ChecklistItem>>()
@@ -47,6 +51,7 @@ class BackupManager(private val context: Context) {
             }
         }
 
+        val templates = db.templateDao().getAll()
         val root = JSONObject().apply {
             put("schema", "simplist-memo")
             put("version", 1)
@@ -63,7 +68,7 @@ class BackupManager(private val context: Context) {
             })
             // 1.0.8: templates are part of the backup too (they used to be lost on a new phone).
             put("templates", JSONArray().also {
-                for (t in db.templateDao().getAll()) {
+                for (t in templates) {
                     it.put(JSONObject().apply {
                         put("type", t.type.name)
                         put("name", t.name)
@@ -108,12 +113,15 @@ class BackupManager(private val context: Context) {
                 }
             })
         }
-        context.contentResolver.openOutputStream(uri)?.use { os ->
-            os.write(root.toString(2).toByteArray(Charsets.UTF_8))
-        }
+        val bytes = root.toString(2).toByteArray(Charsets.UTF_8)
+        // 1.0.8 までは開けなかった時に何も書かずに「成功」扱いだった。失敗として上へ返す。
+        val os = context.contentResolver.openOutputStream(uri)
+            ?: throw java.io.IOException("no output stream")
+        os.use { it.write(bytes) }
+        return ExportStats(memos.size, itemsByMemo.values.sumOf { it.size }, tags.size, templates.size, bytes.size)
     }
 
-    suspend fun exportTxt(uri: Uri) {
+    suspend fun exportTxt(uri: Uri): ExportStats {
         val memos = db.memoDao().getAllActive()
         val sb = StringBuilder()
         for (memo in memos) {
@@ -130,9 +138,11 @@ class BackupManager(private val context: Context) {
             }
             sb.append('\n')
         }
-        context.contentResolver.openOutputStream(uri)?.use { os ->
-            os.write(sb.toString().toByteArray(Charsets.UTF_8))
-        }
+        val bytes = sb.toString().toByteArray(Charsets.UTF_8)
+        val os = context.contentResolver.openOutputStream(uri)
+            ?: throw java.io.IOException("no output stream")
+        os.use { it.write(bytes) }
+        return ExportStats(memos.size, 0, 0, 0, bytes.size)
     }
 
     // === Import ===
@@ -144,19 +154,52 @@ class BackupManager(private val context: Context) {
      * - 戻り値: 書き込みに成功したファイルの URI、失敗時 null
      */
     suspend fun exportJsonToTreeUri(treeUri: Uri, auto: Boolean = false): Uri? {
-        val tree = DocumentFile.fromTreeUri(context, treeUri) ?: return null
+        val kind = if (auto) "auto" else "manual"
+        // 失敗した時に「どこで」「なぜ」が 1 行で分かるように、null を返す所は全て理由付きで残す。
+        // フォルダ名・ファイル名は書かない (利用者が付けた名前なので)。
+        val perm = jp.simplist.memo.diagnostic.ReportState.folderPermission(context, treeUri.toString())
+        diag.log("backup_start", "kind" to kind, "perm" to perm)
+        val tree = DocumentFile.fromTreeUri(context, treeUri)
+        if (tree == null) {
+            diag.log("backup_fail", "kind" to kind, "reason" to "tree_null", "perm" to perm)
+            return null
+        }
+        val exists = runCatching { tree.exists() }.getOrNull()
+        val canWrite = runCatching { tree.canWrite() }.getOrNull()
         val ts = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
         val filename = (if (auto) AUTO_PREFIX else MANUAL_PREFIX) + ts + ".json"
         // 同名既存ファイルがあれば削除 (上書き)
-        tree.findFile(filename)?.delete()
-        val file = tree.createFile("application/json", filename) ?: return null
+        val replaced = try {
+            tree.findFile(filename)?.delete()
+        } catch (e: Exception) {
+            diag.logError("backup_fail", e, "kind" to kind, "reason" to "find_existing", "perm" to perm,
+                "exists" to exists, "canWrite" to canWrite)
+            throw e
+        }
+        val file = try {
+            tree.createFile("application/json", filename)
+        } catch (e: Exception) {
+            diag.logError("backup_fail", e, "kind" to kind, "reason" to "create_threw", "perm" to perm,
+                "exists" to exists, "canWrite" to canWrite)
+            throw e
+        }
+        if (file == null) {
+            diag.log("backup_fail", "kind" to kind, "reason" to "create_null", "perm" to perm,
+                "exists" to exists, "canWrite" to canWrite)
+            return null
+        }
         return try {
-            exportJson(file.uri)
+            val stats = exportJson(file.uri)
             AppSettings.get(context).lastBackupAt = System.currentTimeMillis()
-            if (auto) pruneAutoBackups(tree)
+            val pruned = if (auto) pruneAutoBackups(tree) else null
+            diag.log("backup_done", "kind" to kind, "memos" to stats.memos, "items" to stats.items,
+                "tags" to stats.tags, "templates" to stats.templates, "bytes" to stats.bytes,
+                "replaced_same_name" to replaced, "pruned" to pruned)
             file.uri
         } catch (e: Exception) {
-            file.delete()
+            val cleaned = runCatching { file.delete() }.getOrNull()
+            diag.logError("backup_fail", e, "kind" to kind, "reason" to "write", "perm" to perm,
+                "partial_deleted" to cleaned)
             null
         }
     }
@@ -167,18 +210,21 @@ class BackupManager(private val context: Context) {
      * the user keeps in the folder are never deleted. (Through 1.0.7 the daily
      * backup added one file per day forever.)
      */
-    private fun pruneAutoBackups(tree: DocumentFile) {
-        try {
-            tree.listFiles()
+    /** @return "削除した数/対象の数" (失敗した分は差で分かる)。例外なら "err"。 */
+    private fun pruneAutoBackups(tree: DocumentFile): String {
+        return try {
+            val autos = tree.listFiles()
                 .filter { f ->
                     val n = f.name ?: return@filter false
                     f.isFile && n.startsWith(AUTO_PREFIX) && n.endsWith(".json")
                 }
-                .sortedByDescending { it.name }
-                .drop(AUTO_KEEP)
-                .forEach { it.delete() }
-        } catch (_: Exception) {
+            val old = autos.sortedByDescending { it.name }.drop(AUTO_KEEP)
+            val deleted = old.count { runCatching { it.delete() }.getOrDefault(false) }
+            "$deleted/${old.size} kept=${autos.size - old.size}"
+        } catch (e: Exception) {
             // Pruning is best-effort; the backup itself already succeeded.
+            diag.logError("backup_prune_err", e)
+            "err"
         }
     }
 
@@ -189,6 +235,10 @@ class BackupManager(private val context: Context) {
     }
 
     enum class ImportMode { OVERWRITE, MERGE }
+
+    /** 読み込みがどの段まで進んだか (read / parse / write / after_write / done)。失敗時の記録用。 */
+    @Volatile var importStage: String = "-"
+        private set
 
     private class ParsedTag(val oldId: Long, val name: String, val color: Int, val sortOrder: Int)
     private class ParsedItem(val text: String, val checked: Boolean, val sortOrder: Int)
@@ -207,9 +257,13 @@ class BackupManager(private val context: Context) {
      * @throws IllegalArgumentException このアプリのバックアップではない / 壊れている
      */
     suspend fun importJson(uri: Uri, mode: ImportMode): Int {
+        diag.log("import_start", "mode" to mode.name.lowercase())
+        // どの段で止まったかを残す。例外は呼び出し側 (BackupActivity) が stage と一緒に記録する。
+        importStage = "read"
         val text = context.contentResolver.openInputStream(uri)?.use {
             BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText()
         } ?: throw IllegalArgumentException("cannot open backup file")
+        importStage = "parse"
 
         // --- 1. 読むだけ。DB には触らない ---
         val root = JSONObject(text)
@@ -291,6 +345,11 @@ class BackupManager(private val context: Context) {
             )
         }
 
+        diag.log("import_parsed", "chars" to text.length, "memos" to parsedMemos.size,
+            "items" to parsedMemos.sumOf { it.items.size }, "tags" to parsedTags.size,
+            "templates" to (parsedTemplates?.size ?: -1), "ver" to root.optInt("version", -1))
+        importStage = "write"
+
         // --- 2. 書く。1 トランザクション ---
         val memoDao = db.memoDao()
         val tagDao = db.tagDao()
@@ -302,11 +361,17 @@ class BackupManager(private val context: Context) {
             emptyList()
         }
 
+        var delTrash = 0
+        var delActive = 0
+        var delTags = 0
+        var delTemplates = 0
+        var insTags = 0
+        var insTemplates = 0
         db.withTransaction {
             if (mode == ImportMode.OVERWRITE) {
-                memoDao.deleteAllTrash()
-                for (m in memoDao.getAllActive()) memoDao.deletePermanently(m.id)
-                for (t in tagDao.getAll()) tagDao.deleteById(t.id)
+                delTrash = memoDao.deleteAllTrash()
+                for (m in memoDao.getAllActive()) delActive += memoDao.deletePermanently(m.id)
+                for (t in tagDao.getAll()) { tagDao.deleteById(t.id); delTags++ }
             }
 
             // タグ: 同じ名前のタグが既にあればそれを使う。「追加」のたびにタグが重複して
@@ -318,6 +383,7 @@ class BackupManager(private val context: Context) {
                 val newId = existing?.id ?: tagDao.insert(
                     Tag(name = t.name, color = t.color, sortOrder = t.sortOrder),
                 ).also { id ->
+                    insTags++
                     existingByName[t.name] = Tag(id = id, name = t.name, color = t.color, sortOrder = t.sortOrder)
                 }
                 tagIdMap[t.oldId] = newId
@@ -326,12 +392,15 @@ class BackupManager(private val context: Context) {
             if (parsedTemplates != null) {
                 val templateDao = db.templateDao()
                 if (mode == ImportMode.OVERWRITE) {
-                    for (t in templateDao.getAll()) templateDao.deleteById(t.id)
+                    for (t in templateDao.getAll()) { templateDao.deleteById(t.id); delTemplates++ }
                     templateDao.insertAll(parsedTemplates)
+                    insTemplates = parsedTemplates.size
                 } else {
                     // MERGE: add only templates whose name is not there yet.
                     val names = templateDao.getAll().map { it.name }.toSet()
-                    templateDao.insertAll(parsedTemplates.filter { it.name !in names })
+                    val toAdd = parsedTemplates.filter { it.name !in names }
+                    templateDao.insertAll(toAdd)
+                    insTemplates = toAdd.size
                 }
             }
 
@@ -347,6 +416,11 @@ class BackupManager(private val context: Context) {
             }
         }
 
+        importStage = "after_write"
+        diag.log("import_written", "mode" to mode.name.lowercase(),
+            "del_active" to delActive, "del_trash" to delTrash, "del_tags" to delTags, "del_templates" to delTemplates,
+            "ins_memos" to parsedMemos.size, "ins_tags" to insTags, "ins_templates" to insTemplates)
+
         // 上書きで無くなったメモを指しているウィジェットと通知を、古い表示のまま残さない。
         for (id in removedIds) {
             jp.simplist.memo.notification.ChecklistNotificationsManager.notifyMemoDeleted(context, id)
@@ -355,6 +429,7 @@ class BackupManager(private val context: Context) {
         // The rows were written through the DAOs, so the alarms must be set here.
         jp.simplist.memo.reminder.ReminderScheduler.rescheduleAll(context)
         jp.simplist.memo.widget.WidgetUpdater.refreshAll(context)
+        importStage = "done"
         return parsedMemos.size
     }
 }

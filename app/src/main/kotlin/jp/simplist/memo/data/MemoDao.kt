@@ -81,22 +81,22 @@ interface MemoDao {
     suspend fun update(memo: Memo)
 
     @Query("UPDATE memos SET deletedAt = :now WHERE id = :id")
-    suspend fun moveToTrash(id: Long, now: Long = System.currentTimeMillis())
+    suspend fun moveToTrash(id: Long, now: Long = System.currentTimeMillis()): Int
 
     @Query("UPDATE memos SET deletedAt = NULL WHERE id = :id")
-    suspend fun restore(id: Long)
+    suspend fun restore(id: Long): Int
 
     @Query("DELETE FROM memos WHERE id = :id")
-    suspend fun deletePermanently(id: Long)
+    suspend fun deletePermanently(id: Long): Int
 
     @Query("DELETE FROM memos WHERE deletedAt IS NOT NULL AND deletedAt < :threshold")
-    suspend fun purgeExpired(threshold: Long)
+    suspend fun purgeExpired(threshold: Long): Int
 
     @Query("DELETE FROM memos WHERE deletedAt IS NOT NULL")
-    suspend fun deleteAllTrash()
+    suspend fun deleteAllTrash(): Int
 
     @Query("UPDATE memos SET deletedAt = NULL WHERE deletedAt IS NOT NULL")
-    suspend fun restoreAllTrash()
+    suspend fun restoreAllTrash(): Int
 
     @Query("UPDATE memos SET sortOrder = NULL")
     suspend fun clearSortOrders()
@@ -123,4 +123,17 @@ interface MemoDao {
 
     @Query("UPDATE memos SET tagId = NULL WHERE tagId = :tagId")
     suspend fun clearTagFromMemos(tagId: Long)
+
+    // --- Diagnostics (counts only; see diagnostic/ReportState) ---
+    @Query("SELECT COUNT(*) FROM memos WHERE deletedAt IS NULL")
+    suspend fun countActive(): Int
+
+    @Query("SELECT COUNT(*) FROM memos WHERE deletedAt IS NOT NULL")
+    suspend fun countTrash(): Int
+
+    @Query("SELECT COUNT(*) FROM memos WHERE deletedAt IS NOT NULL AND deletedAt < :threshold")
+    suspend fun countExpired(threshold: Long): Int
+
+    @Query("SELECT COUNT(*) FROM checklist_items")
+    suspend fun countChecklistItems(): Int
 }

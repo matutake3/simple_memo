@@ -19,14 +19,33 @@ class BackupWorker(
 
     override suspend fun doWork(): Result {
         val settings = AppSettings.get(applicationContext)
-        if (!settings.autoBackupEnabled) return Result.success()
-        val folderStr = settings.backupFolderUri ?: return Result.success()
+        val diag = jp.simplist.memo.diagnostic.DiagnosticLogger.get(applicationContext)
+        // 走った理由 (何回目か・前回成功からの間隔) と、走っても何もしなかった理由を残す。
+        // 「自動バックアップが止まっていた」報告は、ここが無いと動いたのかすら分からない。
+        val last = settings.lastBackupAt
+        diag.log(
+            "backup_run",
+            "attempt" to runAttemptCount,
+            "since_last_h" to if (last > 0L) (System.currentTimeMillis() - last) / 3_600_000L else null,
+        )
+        if (!settings.autoBackupEnabled) {
+            diag.log("backup_skip", "reason" to "auto_off")
+            return Result.success()
+        }
+        val folderStr = settings.backupFolderUri ?: run {
+            diag.log("backup_skip", "reason" to "no_folder")
+            return Result.success()
+        }
         val tree = Uri.parse(folderStr)
         return try {
             val mgr = BackupManager(applicationContext)
             val result = mgr.exportJsonToTreeUri(tree, auto = true)
-            if (result != null) Result.success() else Result.retry()
+            if (result != null) Result.success() else {
+                diag.log("backup_retry", "attempt" to runAttemptCount)
+                Result.retry()
+            }
         } catch (e: Exception) {
+            diag.logError("backup_err", e, "attempt" to runAttemptCount)
             Result.retry()
         }
     }

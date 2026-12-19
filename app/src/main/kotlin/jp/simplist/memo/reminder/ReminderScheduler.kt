@@ -51,11 +51,14 @@ object ReminderScheduler {
     }
 
     /** DB にあるリマインダーを全部預ける (再起動・更新・起動時)。 */
-    suspend fun rescheduleAll(context: Context) {
+    /** @return 預け直した件数 (診断ログ用)。 */
+    suspend fun rescheduleAll(context: Context): Int {
         val repo = MemoRepository.get(context)
-        for (memo in repo.getMemosWithReminders()) {
+        val memos = repo.getMemosWithReminders()
+        for (memo in memos) {
             sync(context, memo.id, memo.remindAt)
         }
+        return memos.size
     }
 
     private fun pendingIntent(context: Context, memoId: Long): PendingIntent {

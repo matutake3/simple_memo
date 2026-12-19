@@ -328,7 +328,7 @@ class EditChecklistActivity : ThemedActivity() {
                     saveJob?.cancel()
                     val id = memoId
                     lifecycleScope.launch {
-                        if (id != 0L) repo.moveToTrash(id)
+                        if (id != 0L) repo.moveToTrash(id, src = "edit_list_delete")
                         finish()
                     }
                 }
@@ -523,7 +523,11 @@ class EditChecklistActivity : ThemedActivity() {
         if (memoObserveJob?.isActive == true) return
         memoObserveJob = lifecycleScope.launch {
             repo.observeMemo(memoId).collect {
-                if (it == null) { finish(); return@collect }
+                if (it == null) {
+                    jp.simplist.memo.diagnostic.DiagnosticLogger.get(this@EditChecklistActivity)
+                        .log("edit_memo_missing", "id" to memoId, "type" to "list")
+                    finish(); return@collect
+                }
                 memo = it; renderMemo(it)
             }
         }
@@ -637,6 +641,7 @@ class EditChecklistActivity : ThemedActivity() {
             if (memoId == 0L) {
                 val state = memo ?: return@withLock
                 memoId = repo.insertMemo(state)
+                listDiag.log("save_done", "id" to memoId, "op" to "insert", "type" to "list", "src" to "first_item")
                 startObservingMemo()
                 startObservingItems()
             }
@@ -788,12 +793,18 @@ class EditChecklistActivity : ThemedActivity() {
     }
 
     private fun commitTitleNow() {
-        if (!canEdit || deleted) return
-        val current = memo ?: return
+        if (deleted) { listDiag.log("save_skip", "reason" to "deleted", "id" to memoId, "type" to "list"); return }
+        if (!canEdit) { listDiag.log("save_skip", "reason" to "!canEdit", "id" to memoId, "type" to "list"); return }
+        val current = memo ?: run {
+            listDiag.log("save_skip", "reason" to "no_memo", "id" to memoId, "type" to "list")
+            return
+        }
         val title = binding.titleEdit.text?.toString()?.takeIf { it.isNotEmpty() }
         if (current.title == title) return
         saveImmediate(current.copy(title = title))
     }
+
+    private val listDiag by lazy { jp.simplist.memo.diagnostic.DiagnosticLogger.get(this) }
 
     /**
      * ← / 戻る共通の離脱処理。ウィジェットから直接開いた場合この画面がタスク先頭になり、
@@ -808,22 +819,49 @@ class EditChecklistActivity : ThemedActivity() {
     }
 
     private fun saveImmediate(updated: Memo) {
-        if (!canEdit) return
+        if (!canEdit) { listDiag.log("save_skip", "reason" to "!canEdit", "id" to memoId, "type" to "list"); return }
         memo = updated
         // まだ insert されていない時点では Flow からの再描画が来ないので手動で render。
         if (memoId == 0L) renderMemo(updated)
-        lifecycleScope.launch {
-            saveMutex.withLock {
-                val state = memo ?: return@withLock
-                if (memoId == 0L) {
-                    // タイトルが空のままなら DB に書かない (項目追加時は ensureMemoInserted 経由で別途 insert)。
-                    if (state.title.isNullOrBlank()) return@withLock
-                    memoId = repo.insertMemo(state)
-                    startObservingMemo()
-                    startObservingItems()
-                } else {
-                    repo.updateMemo(state)
+        val reqId = memoId
+        listDiag.log("save_req", "id" to reqId, "type" to "list", "tlen" to (updated.title?.length ?: 0))
+        var stage = "queued"
+        val job = lifecycleScope.launch {
+            try {
+                saveMutex.withLock {
+                    stage = "locked"
+                    val state = memo ?: run { stage = "skip"; return@withLock }
+                    if (memoId == 0L) {
+                        // タイトルが空のままなら DB に書かない (項目追加時は ensureMemoInserted 経由で別途 insert)。
+                        if (state.title.isNullOrBlank()) {
+                            stage = "skip"
+                            listDiag.log("save_skip", "reason" to "blank_new", "id" to 0, "type" to "list")
+                            return@withLock
+                        }
+                        stage = "write"
+                        memoId = repo.insertMemo(state)
+                        stage = "done"
+                        listDiag.log("save_done", "id" to memoId, "op" to "insert", "type" to "list")
+                        startObservingMemo()
+                        startObservingItems()
+                    } else {
+                        stage = "write"
+                        repo.updateMemo(state)
+                        stage = "done"
+                        listDiag.log("save_done", "id" to state.id, "op" to "update", "type" to "list")
+                    }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                stage = "error"
+                listDiag.logError("save_err", e, "id" to memoId, "type" to "list")
+                throw e
+            }
+        }
+        job.invokeOnCompletion { cause ->
+            if (cause is kotlinx.coroutines.CancellationException && stage != "done" && stage != "skip") {
+                listDiag.log("save_cancel", "id" to reqId, "stage" to stage, "type" to "list")
             }
         }
     }
@@ -862,7 +900,9 @@ class EditChecklistActivity : ThemedActivity() {
         saveJob?.cancel()
         val id = memoId
         if (id != 0L) {
-            lifecycleScope.launch { repo.deletePermanently(id) }
+            jp.simplist.memo.diagnostic.DiagnosticLogger.get(this)
+                .log("blank_new_discard", "id" to id, "type" to "list", "items" to currentItems.size)
+            lifecycleScope.launch { repo.deletePermanently(id, src = "edit_list_blank") }
         }
         return true
     }

@@ -26,22 +26,24 @@ class BackupActivity : ThemedActivity() {
 
     private lateinit var binding: ActivityBackupBinding
     private lateinit var settings: AppSettings
+    private val diag by lazy { jp.simplist.memo.diagnostic.DiagnosticLogger.get(this) }
 
     // === SAF launchers ===
 
     /** ワンショット保存 (Tree URI 未設定時のフォールバック) */
+    // ピッカーを閉じただけ (uri == null) も残す。「保存できない」報告の多くはここで止まっている。
     private val createTxt = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri != null) doExportTxt(uri)
+        if (uri != null) doExportTxt(uri) else diag.log("picker_cancel", "what" to "export_txt")
     }
     private val createJson = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) doExportJson(uri)
+        if (uri != null) doExportJson(uri) else diag.log("picker_cancel", "what" to "export_json")
     }
     private val openJson = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) confirmAndImport(uri)
+        if (uri != null) confirmAndImport(uri) else diag.log("picker_cancel", "what" to "import")
     }
     /** バックアップフォルダ選択 (永続化) */
     private val openTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) onTreePicked(uri)
+        if (uri != null) onTreePicked(uri) else diag.log("picker_cancel", "what" to "folder")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,23 +65,27 @@ class BackupActivity : ThemedActivity() {
         binding.switchBackupAuto.setOnCheckedChangeListener { _, checked ->
             if (checked) {
                 if (settings.backupFolderUri == null) {
+                    diag.log("backup_auto_toggle", "on" to true, "result" to "needs_folder")
                     binding.switchBackupAuto.isChecked = false
                     Toast.makeText(this, R.string.backup_auto_needs_folder, Toast.LENGTH_LONG).show()
                     openTree.launch(null)
                 } else {
                     settings.autoBackupEnabled = true
                     BackupScheduler.enable(this)
+                    diag.log("backup_auto_toggle", "on" to true, "perm" to
+                        jp.simplist.memo.diagnostic.ReportState.folderPermission(this, settings.backupFolderUri))
                 }
             } else {
                 settings.autoBackupEnabled = false
                 BackupScheduler.disable(this)
+                diag.log("backup_auto_toggle", "on" to false)
             }
         }
 
         binding.rowExportTxt.setOnClickListener { exportTxtFlow() }
         binding.rowExportJson.setOnClickListener { exportJsonFlow() }
         binding.rowImport.setOnClickListener {
-            if (!ensureCanEdit()) return@setOnClickListener
+            if (!ensureCanEdit()) { diag.log("import_blocked", "reason" to "!canEdit"); return@setOnClickListener }
             openJson.launch(arrayOf("application/json", "text/plain", "*/*"))
         }
 
@@ -112,11 +118,20 @@ class BackupActivity : ThemedActivity() {
     }
 
     private fun onTreePicked(uri: Uri) {
+        val hadFolder = settings.backupFolderUri != null
         try {
             // 永続化された URI 権限を取得 (端末再起動後もアクセスできる)
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             contentResolver.takePersistableUriPermission(uri, flags)
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            // ここで失敗すると、今は書けても再起動後や翌日の自動バックアップで書けなくなる。
+            diag.logError("folder_perm_fail", e)
+        }
+        // 前のフォルダの権限は手放さない (1.0.8 まで同じ)。保持数の上限に近いかを見るため数だけ残す。
+        diag.log("folder_picked", "replaced" to hadFolder,
+            "perm" to jp.simplist.memo.diagnostic.ReportState.folderPermission(this, uri.toString()),
+            "persisted_total" to runCatching { contentResolver.persistedUriPermissions.size }.getOrNull(),
+            "auto" to settings.autoBackupEnabled)
         settings.backupFolderUri = uri.toString()
         renderFolderSummary()
         // 自動バックアップが ON ならフォルダ変更で再スケジュール
@@ -132,6 +147,7 @@ class BackupActivity : ThemedActivity() {
             lifecycleScope.launch {
                 val mgr = BackupManager(this@BackupActivity)
                 try {
+                    // 成否の理由は exportJsonToTreeUri が backup_done / backup_fail で残す。
                     val result = withContext(Dispatchers.IO) {
                         mgr.exportJsonToTreeUri(Uri.parse(folder))
                     }
@@ -141,11 +157,16 @@ class BackupActivity : ThemedActivity() {
                     } else {
                         Toast.makeText(this@BackupActivity, "エクスポートに失敗しました", Toast.LENGTH_SHORT).show()
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    diag.log("export_cancel", "what" to "json_folder")
+                    throw e
                 } catch (e: Exception) {
+                    diag.logError("export_fail", e, "what" to "json_folder")
                     Toast.makeText(this@BackupActivity, "エクスポートに失敗しました", Toast.LENGTH_SHORT).show()
                 }
             }
         } else {
+            diag.log("export_pick", "what" to "json", "reason" to "no_folder")
             val ts = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
             createJson.launch("simple_memo_$ts.json")
         }
@@ -161,9 +182,15 @@ class BackupActivity : ThemedActivity() {
         val mgr = BackupManager(this)
         lifecycleScope.launch {
             try {
-                withContext(Dispatchers.IO) { mgr.exportJson(uri) }
+                val st = withContext(Dispatchers.IO) { mgr.exportJson(uri) }
+                diag.log("export_done", "what" to "json_file", "memos" to st.memos, "items" to st.items,
+                    "tags" to st.tags, "templates" to st.templates, "bytes" to st.bytes)
                 Toast.makeText(this@BackupActivity, R.string.backup_export_done, Toast.LENGTH_SHORT).show()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                diag.log("export_cancel", "what" to "json_file")
+                throw e
             } catch (e: Exception) {
+                diag.logError("export_fail", e, "what" to "json_file")
                 Toast.makeText(this@BackupActivity, "エクスポートに失敗しました", Toast.LENGTH_SHORT).show()
             }
         }
@@ -173,9 +200,14 @@ class BackupActivity : ThemedActivity() {
         val mgr = BackupManager(this)
         lifecycleScope.launch {
             try {
-                withContext(Dispatchers.IO) { mgr.exportTxt(uri) }
+                val st = withContext(Dispatchers.IO) { mgr.exportTxt(uri) }
+                diag.log("export_done", "what" to "txt", "memos" to st.memos, "bytes" to st.bytes)
                 Toast.makeText(this@BackupActivity, R.string.backup_export_done, Toast.LENGTH_SHORT).show()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                diag.log("export_cancel", "what" to "txt")
+                throw e
             } catch (e: Exception) {
+                diag.logError("export_fail", e, "what" to "txt")
                 Toast.makeText(this@BackupActivity, "エクスポートに失敗しました", Toast.LENGTH_SHORT).show()
             }
         }
@@ -188,7 +220,7 @@ class BackupActivity : ThemedActivity() {
                 val mode = if (which == 0) BackupManager.ImportMode.OVERWRITE else BackupManager.ImportMode.MERGE
                 runImport(uri, mode)
             }
-            .setNegativeButton(R.string.action_cancel, null)
+            .setNegativeButton(R.string.action_cancel) { _, _ -> diag.log("import_dialog_cancel") }
             .show()
     }
 
@@ -197,8 +229,16 @@ class BackupActivity : ThemedActivity() {
         lifecycleScope.launch {
             try {
                 val count = withContext(Dispatchers.IO) { mgr.importJson(uri, mode) }
+                diag.log("import_done", "mode" to mode.name.lowercase(), "memos" to count)
                 Toast.makeText(this@BackupActivity, getString(R.string.backup_import_done, count), Toast.LENGTH_SHORT).show()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // 書き込みはトランザクションなので、write の途中なら全部戻っている。
+                diag.log("import_cancel", "mode" to mode.name.lowercase(), "stage" to mgr.importStage)
+                throw e
             } catch (e: Exception) {
+                // stage=read: ファイルが開けない / parse: このアプリのものでない・壊れている /
+                // write: DB 側 (全部戻っている) / after_write: 書けたが通知・ウィジェットの更新で失敗
+                diag.logError("import_fail", e, "mode" to mode.name.lowercase(), "stage" to mgr.importStage)
                 Toast.makeText(this@BackupActivity, R.string.backup_import_failed, Toast.LENGTH_SHORT).show()
             }
         }

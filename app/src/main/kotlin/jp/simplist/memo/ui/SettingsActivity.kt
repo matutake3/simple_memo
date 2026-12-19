@@ -10,6 +10,8 @@ import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import jp.simplist.memo.BuildConfig
 import jp.simplist.memo.R
 import jp.simplist.memo.backup.BackupActivity
@@ -17,6 +19,7 @@ import jp.simplist.memo.billing.BillingManager
 import jp.simplist.memo.data.AppSettings
 import jp.simplist.memo.data.StyleMode
 import jp.simplist.memo.databinding.ActivitySettingsBinding
+import jp.simplist.memo.diagnostic.ReportSender
 import jp.simplist.memo.notification.ChecklistNotificationsManager
 import jp.simplist.memo.privacy.BiometricHelper
 import jp.simplist.memo.trial.TrialManager
@@ -188,6 +191,10 @@ class SettingsActivity : ThemedActivity() {
         binding.rowContact.setOnClickListener {
             val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + getString(R.string.contact_email)))
             startActivity(Intent.createChooser(intent, getString(R.string.settings_contact)))
+        }
+        // 不具合を報告: 報告文をクリップボードへ入れて投稿フォームを開く (アプリ自身は送らない)。
+        binding.rowReportIssue.setOnClickListener {
+            lifecycleScope.launch { ReportSender.share(this@SettingsActivity) }
         }
         binding.rowRate.setOnClickListener {
             val pkg = packageName

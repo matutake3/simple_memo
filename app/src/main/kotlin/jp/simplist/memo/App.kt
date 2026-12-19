@@ -28,6 +28,10 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 診断ログは最初に。以降の初期化で例外が出ても記録が残るように。
+        val diag = jp.simplist.memo.diagnostic.DiagnosticLogger.get(this)
+        diag.installCrashHandler()
+        runCatching { diag.logProcessStart() }
         // Light / dark for every Activity. Must run before the first Activity is created.
         androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(
             jp.simplist.memo.data.AppSettings.get(this).themeMode.toNightMode(),
@@ -46,8 +50,35 @@ class App : Application() {
 
     private fun purgeExpiredTrash() {
         bgScope.launch {
+            // DB を開いた結果を先に残す。マイグレーション失敗はここで最初に表に出る。
+            logDbOpen()
             val retention = TimeUnit.DAYS.toMillis(TRASH_RETENTION_DAYS)
-            MemoRepository.get(this@App).purgeExpired(retention)
+            try {
+                MemoRepository.get(this@App).purgeExpired(retention)
+            } catch (e: Exception) {
+                jp.simplist.memo.diagnostic.DiagnosticLogger.get(this@App).logError("trash_auto_purge_err", e)
+            }
+        }
+    }
+
+    /** DB のバージョンと件数 (中身は読まない)。開けなければ例外のクラスと行番号。 */
+    private suspend fun logDbOpen() {
+        val diag = jp.simplist.memo.diagnostic.DiagnosticLogger.get(this)
+        try {
+            val db = jp.simplist.memo.data.MemoDatabase.get(this)
+            val dao = db.memoDao()
+            val ver = db.openHelper.readableDatabase.version
+            diag.log(
+                "db_open",
+                "ver" to ver,
+                "active" to dao.countActive(),
+                "trash" to dao.countTrash(),
+                "items" to dao.countChecklistItems(),
+                "tags" to db.tagDao().count(),
+                "templates" to db.templateDao().count(),
+            )
+        } catch (e: Exception) {
+            diag.logError("db_open_fail", e)
         }
     }
 

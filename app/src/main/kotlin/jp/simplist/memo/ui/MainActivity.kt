@@ -409,10 +409,10 @@ class MainActivity : ThemedActivity() {
     /** 左右スワイプ → 即ゴミ箱へ。直後に Snackbar で「元に戻す」。 */
     private fun swipeDelete(memo: Memo) {
         lifecycleScope.launch {
-            memoRepo.moveToTrash(memo.id)
+            memoRepo.moveToTrash(memo.id, src = "main_swipe")
             Snackbar.make(binding.root, R.string.swipe_deleted, Snackbar.LENGTH_LONG)
                 .setAction(R.string.action_undo) {
-                    lifecycleScope.launch { memoRepo.restoreFromTrash(memo.id) }
+                    lifecycleScope.launch { memoRepo.restoreFromTrash(memo.id, src = "main_swipe_undo") }
                 }
                 .show()
         }
@@ -566,7 +566,9 @@ class MainActivity : ThemedActivity() {
             .setMessage(getString(R.string.multi_delete_confirm_format, deletableIds.size))
             .setPositiveButton(R.string.action_delete) { _, _ ->
                 lifecycleScope.launch {
-                    for (id in deletableIds) memoRepo.moveToTrash(id)
+                    jp.simplist.memo.diagnostic.DiagnosticLogger.get(this@MainActivity)
+                        .log("multi_delete", "n" to deletableIds.size, "protected_skipped" to protectedIds.size)
+                    for (id in deletableIds) memoRepo.moveToTrash(id, src = "main_multi")
                     if (protectedIds.isNotEmpty()) {
                         Toast.makeText(
                             this@MainActivity,

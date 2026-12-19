@@ -1,8 +1,19 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("com.google.devtools.ksp")
 }
+
+// Signing settings: user-level Gradle properties first, then the series key
+// folder (the Gradle home is a cache folder that gets cleared).
+val simplistSigning = Properties().apply {
+    val f = file("F:/ShareFolders/Project/morphyca-workspace/keys/signing.properties")
+    if (f.exists()) f.inputStream().use { stream -> this.load(stream) }
+}
+fun signingProp(k: String): String? =
+    (project.findProperty(k) as? String) ?: simplistSigning.getProperty(k)
 
 /** Optional local override read from ~/.gradle/gradle.properties or ./gradle.properties:
  *  trialBypass=true  — Release でも試用期限を無視（開発者の端末のみに推奨）
@@ -32,12 +43,12 @@ android {
         // ~/.gradle/gradle.properties (SIMPLIST_* entries, never in the repo).
         // When they are absent (another PC, CI) the release build just comes
         // out unsigned instead of failing.
-        if (project.hasProperty("SIMPLIST_STORE_FILE")) {
+        if (signingProp("SIMPLIST_STORE_FILE") != null) {
             create("release") {
-                storeFile = file(project.property("SIMPLIST_STORE_FILE") as String)
-                storePassword = project.property("SIMPLIST_STORE_PASSWORD") as String
-                keyAlias = project.property("SIMPLIST_KEY_ALIAS") as String
-                keyPassword = project.property("SIMPLIST_KEY_PASSWORD") as String
+                storeFile = file(signingProp("SIMPLIST_STORE_FILE")!!)
+                storePassword = signingProp("SIMPLIST_STORE_PASSWORD")!!
+                keyAlias = signingProp("SIMPLIST_KEY_ALIAS")!!
+                keyPassword = signingProp("SIMPLIST_KEY_PASSWORD")!!
             }
         }
     }

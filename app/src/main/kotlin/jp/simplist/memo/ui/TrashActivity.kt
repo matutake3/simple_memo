@@ -69,11 +69,11 @@ class TrashActivity : ThemedActivity() {
             menuInflater.inflate(R.menu.trash_more, menu)
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
-                    R.id.action_restore_all -> lifecycleScope.launch { repo.restoreAllTrash() }
+                    R.id.action_restore_all -> lifecycleScope.launch { repo.restoreAllTrash(src = "trash_menu") }
                     R.id.action_delete_all -> AlertDialog.Builder(this@TrashActivity)
                         .setMessage(R.string.trash_delete_all_confirm)
                         .setPositiveButton(R.string.action_delete) { _, _ ->
-                            lifecycleScope.launch { repo.deleteAllTrash() }
+                            lifecycleScope.launch { repo.deleteAllTrash(src = "trash_menu") }
                         }
                         .setNegativeButton(R.string.action_cancel, null)
                         .show()
@@ -88,8 +88,8 @@ class TrashActivity : ThemedActivity() {
             .setItems(arrayOf(getString(R.string.action_restore), getString(R.string.action_delete_permanently))) { _, which ->
                 lifecycleScope.launch {
                     when (which) {
-                        0 -> repo.restoreFromTrash(memo.id)
-                        1 -> repo.deletePermanently(memo.id)
+                        0 -> repo.restoreFromTrash(memo.id, src = "trash_card")
+                        1 -> repo.deletePermanently(memo.id, src = "trash_card")
                     }
                 }
             }

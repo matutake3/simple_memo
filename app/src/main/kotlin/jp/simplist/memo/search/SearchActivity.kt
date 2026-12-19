@@ -120,7 +120,7 @@ class SearchActivity : ThemedActivity() {
             .setMessage(R.string.search_restore_confirm)
             .setPositiveButton(R.string.action_restore) { _, _ ->
                 lifecycleScope.launch {
-                    repo.restoreFromTrash(hit.memo.id)
+                    repo.restoreFromTrash(hit.memo.id, src = "search")
                     openMemo(hit.memo)
                 }
             }

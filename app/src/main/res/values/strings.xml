@@ -240,6 +240,12 @@
     <string name="contact_email" translatable="false">info@morphyca.com</string>
     <string name="privacy_policy_url" translatable="false">https://morphyca.com/products/simple-memo/privacy/</string>
     <string name="tokushoho_url" translatable="false">https://morphyca.com/legal/tokushoho/</string>
+    <!-- 不具合を報告 (診断ログ) -->
+    <string name="settings_report_issue_title">不具合を報告</string>
+    <string name="settings_report_issue_summary">診断ログをコピーして報告ページを開きます。メモの中身は含みません</string>
+    <string name="settings_report_browser_hint">診断ログをコピーしました。開いたページの欄に貼り付けて送信してください。</string>
+    <string name="settings_report_no_browser">ブラウザが見つかりませんでした。コピーした診断ログを別の端末で送ってください。</string>
+    <string name="feedback_url" translatable="false">https://morphyca.com/product-feedback/</string>
     <!-- Billing feedback (2026-10-21) -->
     <string name="billing_connecting">Google Play に接続しています…</string>
     <string name="billing_unavailable">Google Play に接続できませんでした。通信状態を確認して、もう一度お試しください。</string>

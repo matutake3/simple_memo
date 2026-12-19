@@ -16,6 +16,7 @@ import jp.simplist.memo.data.MemoRepository
 import jp.simplist.memo.data.MemoType
 import jp.simplist.memo.data.TemplateRepository
 import jp.simplist.memo.databinding.ActivityEditMemoBinding
+import jp.simplist.memo.diagnostic.DiagnosticLogger
 import jp.simplist.memo.trial.TrialManager
 import jp.simplist.memo.ui.dialogs.ColorPickerBottomSheet
 import jp.simplist.memo.ui.dialogs.PriorityPickerBottomSheet
@@ -61,6 +62,7 @@ class EditMemoActivity : ThemedActivity() {
     private var deleted: Boolean = false
     /** Must be a field: it registers a permission launcher before the activity starts. */
     private val reminderPicker = jp.simplist.memo.reminder.ReminderPicker(this)
+    private val diag by lazy { DiagnosticLogger.get(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,6 +85,9 @@ class EditMemoActivity : ThemedActivity() {
         val templateId = intent.getLongExtra(EXTRA_TEMPLATE_ID, 0L)
         val initialTagId = if (intent.hasExtra(EXTRA_INITIAL_TAG_ID))
             intent.getLongExtra(EXTRA_INITIAL_TAG_ID, -1L) else null
+
+        diag.log("edit_open", "type" to "text", "id" to memoId, "new" to isNewMemo, "restoring" to restoring,
+            "tpl" to (templateId > 0L), "canEdit" to canEdit)
 
         wireToolbar()
         wireBottomBar()
@@ -116,7 +121,7 @@ class EditMemoActivity : ThemedActivity() {
                 // テンプレからの初期内容ありなら即 insert (= ここで実 DB に書く)。
                 // 無料期間が切れている時は書かない (saveImmediate 側でも止めている)。
                 if (canEdit && (!initTitle.isNullOrBlank() || !initBody.isNullOrBlank())) {
-                    saveImmediate(memo!!)
+                    saveImmediate(memo!!, "template")
                 }
             } else {
                 startObserving()
@@ -143,44 +148,45 @@ class EditMemoActivity : ThemedActivity() {
         binding.redoButton.setOnClickListener { activeEdit().onTextContextMenuItem(android.R.id.redo) }
         binding.pinButton.setOnClickListener {
             if (!ensureCanEdit()) return@setOnClickListener
-            memo?.let { saveImmediate(it.copy(pinned = !it.pinned)) }
+            memo?.let { saveImmediate(it.copy(pinned = !it.pinned), "pin") }
         }
         binding.reminderButton.setOnClickListener {
             if (!ensureCanEdit()) return@setOnClickListener
-            commitNow()
+            commitNow("reminder")
             val current = memo ?: return@setOnClickListener
             if (current.title.isNullOrBlank() && current.body.isNullOrBlank()) {
                 android.widget.Toast.makeText(this, R.string.reminder_needs_content, android.widget.Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             reminderPicker.show(current.remindAt) { at ->
-                memo?.let { saveImmediate(it.copy(remindAt = at)) }
+                memo?.let { saveImmediate(it.copy(remindAt = at), "reminder") }
             }
         }
         binding.colorButton.setOnClickListener {
             if (!ensureCanEdit()) return@setOnClickListener
             val current = memo?.color ?: 0
             ColorPickerBottomSheet.show(supportFragmentManager, current) { picked ->
-                memo?.let { saveImmediate(it.copy(color = picked)) }
+                memo?.let { saveImmediate(it.copy(color = picked), "color") }
             }
         }
         binding.priorityButton.setOnClickListener {
             if (!ensureCanEdit()) return@setOnClickListener
             val current = memo?.priority ?: 0
             PriorityPickerBottomSheet.show(supportFragmentManager, current) { picked ->
-                memo?.let { saveImmediate(it.copy(priority = picked)) }
+                memo?.let { saveImmediate(it.copy(priority = picked), "priority") }
             }
         }
         binding.tagButton.setOnClickListener {
             if (!ensureCanEdit()) return@setOnClickListener
             val current = memo?.tagId
             TagPickerBottomSheet.show(supportFragmentManager, current) { picked ->
-                memo?.let { saveImmediate(it.copy(tagId = picked)) }
+                memo?.let { saveImmediate(it.copy(tagId = picked), "tag") }
             }
         }
         binding.deleteButton.setOnClickListener {
             val current = memo ?: return@setOnClickListener
             if (current.isProtected) {
+                diag.log("delete_blocked", "id" to memoId, "reason" to "protected")
                 AlertDialog.Builder(this)
                     .setMessage(R.string.delete_memo_protected_blocked)
                     .setPositiveButton(R.string.action_ok, null)
@@ -193,8 +199,10 @@ class EditMemoActivity : ThemedActivity() {
                     deleted = true
                     saveJob?.cancel()
                     val id = memoId
+                    // id=0: まだ DB に入っていない新規メモ。消す行は無い。
+                    diag.log("delete_tap", "id" to id, "type" to "text", "unsaved" to (id == 0L))
                     lifecycleScope.launch {
-                        if (id != 0L) repo.moveToTrash(id)
+                        if (id != 0L) repo.moveToTrash(id, src = "edit_text_delete")
                         finish()
                     }
                 }
@@ -219,7 +227,7 @@ class EditMemoActivity : ThemedActivity() {
         }
         binding.protectButton.setOnClickListener {
             if (!ensureCanEdit()) return@setOnClickListener
-            memo?.let { saveImmediate(it.copy(isProtected = !it.isProtected)) }
+            memo?.let { saveImmediate(it.copy(isProtected = !it.isProtected), "protect") }
         }
     }
 
@@ -270,12 +278,23 @@ class EditMemoActivity : ThemedActivity() {
     private fun activeEdit(): android.widget.EditText =
         (currentFocus as? android.widget.EditText) ?: binding.bodyEdit
 
+    /**
+     * 前回の保存要求の後に入力があったか。保存までの 500ms の間に強制停止・kill されると
+     * その入力は失われるが、それまでは `save_done` の後に何も残らず「失った入力があったか」が
+     * 報告から読めなかった。保存要求ごとに 1 回だけ `edit_dirty` を残す。
+     */
+    private var dirtyLogged = false
+
     private fun scheduleSave() {
         if (!canEdit) return
+        if (!dirtyLogged) {
+            dirtyLogged = true
+            diag.log("edit_dirty", "id" to memoId)
+        }
         saveJob?.cancel()
         saveJob = lifecycleScope.launch {
             delay(500)
-            commitNow()
+            commitNow("debounce")
         }
     }
 
@@ -284,20 +303,39 @@ class EditMemoActivity : ThemedActivity() {
      * そのまま finish するとアプリごと閉じてしまう。タスク先頭なら MainActivity へ寄せてから閉じる。
      */
     private fun leaveScreen() {
-        commitNow()
+        commitNow("back")
         if (isTaskRoot) {
             startActivity(Intent(this, MainActivity::class.java))
         }
         finish()
     }
 
-    private fun commitNow() {
-        if (!canEdit || deleted) return
-        val current = memo ?: return
+    /**
+     * 入力欄の内容を保存へ回す。保存しなかった時は必ず理由を `save_skip` に残す
+     * (「書いたのに消えた」報告で、どの早期 return に入ったかを切り分けるため)。
+     * 文字そのものは書かない。長さだけ。
+     */
+    private fun commitNow(src: String) {
+        if (deleted) { diag.log("save_skip", "reason" to "deleted", "id" to memoId, "src" to src); return }
+        if (!canEdit) { diag.log("save_skip", "reason" to "!canEdit", "id" to memoId, "src" to src); return }
+        val current = memo
+        if (current == null) {
+            // DB からの読み込み前。入力欄に文字があればそれが失われ得る。
+            diag.log("save_skip", "reason" to "no_memo", "id" to memoId, "src" to src,
+                "tlen" to binding.titleEdit.text?.length, "blen" to binding.bodyEdit.text?.length)
+            return
+        }
         val title = binding.titleEdit.text?.toString()?.takeIf { it.isNotEmpty() }
         val body = binding.bodyEdit.text?.toString()?.takeIf { it.isNotEmpty() }
-        if (current.title == title && current.body == body) return
-        saveImmediate(current.copy(title = title, body = body))
+        if (current.title == title && current.body == body) {
+            dirtyLogged = false
+            // debounce は文字が変わった後にしか来ないので、ここに来るのは戻した時だけ。
+            // pause / back では毎回来るが、離脱の時点で保存済みだった証拠になる。
+            diag.log("save_skip", "reason" to "unchanged", "id" to memoId, "src" to src,
+                "len" to (title?.length ?: 0) + (body?.length ?: 0))
+            return
+        }
+        saveImmediate(current.copy(title = title, body = body), src)
     }
 
     private fun startObserving() {
@@ -305,6 +343,8 @@ class EditMemoActivity : ThemedActivity() {
         observeJob = lifecycleScope.launch {
             repo.observeMemo(memoId).collect { current ->
                 if (current == null) {
+                    // 開いている間に行が消えた (別画面で削除 / 復元の上書き / 自動削除)。
+                    diag.log("edit_memo_missing", "id" to memoId, "type" to "text")
                     finish(); return@collect
                 }
                 memo = current
@@ -313,25 +353,60 @@ class EditMemoActivity : ThemedActivity() {
         }
     }
 
-    private fun saveImmediate(updated: Memo) {
+    private fun saveImmediate(updated: Memo, src: String) {
         // 無料期間が切れた後は、どの経路から来ても DB に書かない。
-        if (!canEdit) return
+        if (!canEdit) { diag.log("save_skip", "reason" to "!canEdit", "id" to memoId, "src" to src); return }
         memo = updated
         // まだ insert されていない時点では Flow からの再描画が来ないので手動で render。
         if (memoId == 0L) renderMemo(updated)
-        lifecycleScope.launch {
-            saveMutex.withLock {
-                val state = memo ?: return@withLock
-                if (memoId == 0L) {
-                    // 内容 (title / body) が空のままなら DB に書かない。
-                    val titleBlank = state.title.isNullOrBlank()
-                    val bodyBlank = state.body.isNullOrBlank()
-                    if (titleBlank && bodyBlank) return@withLock
-                    memoId = repo.insertMemo(state)
-                    startObserving()
-                } else {
-                    repo.updateMemo(state)
+        val reqId = memoId
+        dirtyLogged = false
+        val len = (updated.title?.length ?: 0) + (updated.body?.length ?: 0)
+        diag.log("save_req", "id" to reqId, "len" to len, "src" to src)
+        // どこまで進んだか。キャンセルされた時に「書く前」か「書いた後」かを分ける。
+        // repo の書き込みは NonCancellable なので、"write" に入れば完走する。
+        var stage = "queued"
+        val job = lifecycleScope.launch {
+            try {
+                saveMutex.withLock {
+                    stage = "locked"
+                    val state = memo ?: run { stage = "skip"; diag.log("save_skip", "reason" to "no_memo", "id" to memoId, "src" to src); return@withLock }
+                    if (memoId == 0L) {
+                        // 内容 (title / body) が空のままなら DB に書かない。
+                        val titleBlank = state.title.isNullOrBlank()
+                        val bodyBlank = state.body.isNullOrBlank()
+                        if (titleBlank && bodyBlank) {
+                            stage = "skip"
+                            diag.log("save_skip", "reason" to "blank_new", "id" to 0, "src" to src)
+                            return@withLock
+                        }
+                        stage = "write"
+                        memoId = repo.insertMemo(state)
+                        stage = "done"
+                        diag.log("save_done", "id" to memoId, "op" to "insert", "src" to src,
+                            "len" to (state.title?.length ?: 0) + (state.body?.length ?: 0))
+                        startObserving()
+                    } else {
+                        stage = "write"
+                        repo.updateMemo(state)
+                        stage = "done"
+                        diag.log("save_done", "id" to state.id, "op" to "update", "src" to src,
+                            "len" to (state.title?.length ?: 0) + (state.body?.length ?: 0))
+                    }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                stage = "error"
+                diag.logError("save_err", e, "id" to memoId, "src" to src)
+                throw e
+            }
+        }
+        // 画面が閉じて lifecycleScope が止まると、本体が一度も走らずに終わることがある。
+        // その時は try の中に入らないので、ここで拾う。
+        job.invokeOnCompletion { cause ->
+            if (cause is kotlinx.coroutines.CancellationException && stage != "done" && stage != "skip") {
+                diag.log("save_cancel", "id" to reqId, "stage" to stage, "src" to src, "len" to len)
             }
         }
     }
@@ -356,7 +431,7 @@ class EditMemoActivity : ThemedActivity() {
         if (deleted) return
         // 終了 (back / finish) かつ新規メモが空 → DB から消す。それ以外は通常の autosave。
         if (isFinishing && discardIfEmpty()) return
-        commitNow()
+        commitNow(if (isFinishing) "pause_finish" else "pause")
     }
 
     /**
@@ -370,10 +445,11 @@ class EditMemoActivity : ThemedActivity() {
         if (!(titleBlank && bodyBlank)) return false
         saveJob?.cancel()
         val id = memoId
+        diag.log("blank_new_discard", "id" to id, "type" to "text", "in_db" to (id != 0L))
         if (id != 0L) {
             // lifecycleScope は ON_DESTROY で cancel されるが、Room の delete は数 ms で完了するため
             // onPause → onStop → onDestroy 間に余裕がある。
-            lifecycleScope.launch { repo.deletePermanently(id) }
+            lifecycleScope.launch { repo.deletePermanently(id, src = "edit_text_blank") }
         }
         return true
     }

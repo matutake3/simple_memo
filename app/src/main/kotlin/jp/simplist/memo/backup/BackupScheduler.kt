@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
  * - UNIQUE_WORK_NAME を使って二重スケジューリングを防止
  */
 object BackupScheduler {
-    private const val UNIQUE_WORK_NAME = "auto_backup_daily"
+    const val UNIQUE_WORK_NAME = "auto_backup_daily"
 
     fun enable(context: Context) {
         val constraints = Constraints.Builder()

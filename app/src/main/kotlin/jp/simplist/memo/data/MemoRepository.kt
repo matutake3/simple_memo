@@ -23,6 +23,7 @@ class MemoRepository private constructor(context: Context) {
     private val db = MemoDatabase.get(context)
     private val memoDao = db.memoDao()
     private val checklistDao = db.checklistDao()
+    private val diag = jp.simplist.memo.diagnostic.DiagnosticLogger.get(appContext)
 
     /** memo 内容変更を widget / 通知に伝える共通ヘルパ。 */
     private fun broadcastChange(memoId: Long) {
@@ -98,26 +99,42 @@ class MemoRepository private constructor(context: Context) {
         checklistDao.uncheckAllFor(memoId)
         broadcastChange(memoId)
     }
-    suspend fun moveToTrash(id: Long) = guarded {
-        memoDao.moveToTrash(id)
+    /*
+     * 消す・戻す系は全てここでログを取る (どの画面から来ても漏れないように)。
+     * [src] は呼び出し元の画面・操作名。件数は DB が返した実際の行数。
+     */
+    suspend fun moveToTrash(id: Long, src: String = "?") = guarded {
+        val n = memoDao.moveToTrash(id)
+        diag.log("trash_move", "id" to id, "src" to src, "rows" to n)
         broadcastDelete(id)
     }
-    suspend fun restoreFromTrash(id: Long) = guarded {
-        memoDao.restore(id)
+    suspend fun restoreFromTrash(id: Long, src: String = "?") = guarded {
+        val n = memoDao.restore(id)
+        diag.log("trash_restore", "id" to id, "src" to src, "rows" to n)
         broadcastChange(id)
     }
-    suspend fun deletePermanently(id: Long) = guarded {
-        memoDao.deletePermanently(id)
+    suspend fun deletePermanently(id: Long, src: String = "?") = guarded {
+        val n = memoDao.deletePermanently(id)
+        diag.log("memo_purge", "id" to id, "src" to src, "rows" to n)
         broadcastDelete(id)
     }
     suspend fun purgeExpired(retentionMs: Long) {
         val threshold = System.currentTimeMillis() - retentionMs
-        memoDao.purgeExpired(threshold)
+        val trashBefore = runCatching { memoDao.countTrash() }.getOrNull()
+        val n = memoDao.purgeExpired(threshold)
+        // 何も消さなかった起動は残さない (起動のたびに 1 行増えるだけなので)。
+        if (n > 0) diag.log("trash_auto_purge", "rows" to n, "trash_before" to trashBefore, "days" to retentionMs / 86_400_000L)
         // purge した個別 id は分からないが、影響を受けたウィジェット / 通知は
         // 次の onUpdate (またはユーザー操作) で空状態を表示する。
     }
-    suspend fun deleteAllTrash() = memoDao.deleteAllTrash()
-    suspend fun restoreAllTrash() = memoDao.restoreAllTrash()
+    suspend fun deleteAllTrash(src: String = "?") = guarded {
+        val n = memoDao.deleteAllTrash()
+        diag.log("trash_empty", "src" to src, "rows" to n)
+    }
+    suspend fun restoreAllTrash(src: String = "?") = guarded {
+        val n = memoDao.restoreAllTrash()
+        diag.log("trash_restore_all", "src" to src, "rows" to n)
+    }
     suspend fun applyManualOrder(orderedIds: List<Long>) = memoDao.applyManualOrder(orderedIds)
     suspend fun clearManualOrders() = memoDao.clearSortOrders()
     suspend fun clearTagFromMemos(tagId: Long) = memoDao.clearTagFromMemos(tagId)
@@ -130,6 +147,7 @@ class MemoRepository private constructor(context: Context) {
     }
     suspend fun insertChecklistItems(items: List<ChecklistItem>): List<Long> = guarded {
         val ids = checklistDao.insertAll(items)
+        diag.log("items_insert", "memo" to items.firstOrNull()?.memoId, "n" to ids.size)
         items.forEach { unblacklistIfPresent(it.text) }
         items.firstOrNull()?.let { broadcastChange(it.memoId) }
         ids
@@ -142,10 +160,13 @@ class MemoRepository private constructor(context: Context) {
     suspend fun deleteChecklistItem(id: Long) = guarded {
         val memoId = checklistDao.getMemoIdFor(id)
         checklistDao.deleteById(id)
+        diag.log("item_delete", "id" to id, "memo" to memoId)
         memoId?.let { broadcastChange(it) }
     }
     suspend fun deleteCheckedItems(memoId: Long) = guarded {
+        val before = checklistDao.getForMemo(memoId)
         checklistDao.deleteCheckedFor(memoId)
+        diag.log("items_delete_checked", "memo" to memoId, "n" to before.count { it.checked }, "of" to before.size)
         broadcastChange(memoId)
     }
     suspend fun setChecklistItemText(id: Long, text: String) = guarded {
@@ -159,7 +180,9 @@ class MemoRepository private constructor(context: Context) {
         checklistDao.getMemoIdFor(id)?.let { broadcastChange(it) }
     }
     suspend fun replaceChecklistItems(memoId: Long, items: List<ChecklistItem>) = guarded {
+        val before = checklistDao.getForMemo(memoId).size
         checklistDao.replaceForMemo(memoId, items)
+        diag.log("items_replace", "memo" to memoId, "before" to before, "after" to items.size)
         items.forEach { unblacklistIfPresent(it.text) }
         broadcastChange(memoId)
     }
