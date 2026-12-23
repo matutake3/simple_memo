@@ -13,9 +13,18 @@ import jp.simplist.memo.R
  */
 object BiometricHelper {
 
-    private const val ALLOWED =
-        BiometricManager.Authenticators.BIOMETRIC_STRONG or
-        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    // Android 9・10 (API 28・29) では STRONG と端末認証の組み合わせを biometric ライブラリが
+    // 未対応として扱い、常に「利用できない」になる。その 2 つだけ WEAK と端末認証にする。
+    private val ALLOWED: Int =
+        if (android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.P ||
+            android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.Q
+        ) {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        }
 
     fun canAuthenticate(context: Context): Boolean {
         val mgr = BiometricManager.from(context)

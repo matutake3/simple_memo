@@ -44,6 +44,11 @@ class ReminderReceiver : BroadcastReceiver() {
                         // 再起動・更新の後に預け直した数。「再起動したら鳴らなかった」の切り分け用。
                         diag(appContext).log("reminder_resched",
                             "why" to (intent.action ?: "-").substringAfterLast('.').lowercase(), "n" to n)
+                        // 更新で OS がこのアプリの通知を全部消すので、リストの常時表示を出し直す
+                        // (再起動の分は BootReceiver が出す)。
+                        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                            jp.simplist.memo.notification.ChecklistNotificationsManager.postAll(appContext)
+                        }
                     }
                     else -> fire(appContext, intent.getLongExtra(ReminderScheduler.EXTRA_MEMO_ID, 0L))
                 }

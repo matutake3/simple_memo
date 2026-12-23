@@ -191,10 +191,23 @@ class BackupManager(private val context: Context) {
         return try {
             val stats = exportJson(file.uri)
             AppSettings.get(context).lastBackupAt = System.currentTimeMillis()
-            val pruned = if (auto) pruneAutoBackups(tree) else null
+            var protect: String? = null
+            val pruned = if (auto) {
+                // 件数が大きく減っていなければ、この回を「守るバックアップ」にする。
+                // 減っていたら前の守るバックアップを残したまま整理する (DB が作り直された後に
+                // 少ない件数のファイルが毎日増えても、元のメモが入ったファイルは消えない)。
+                val settings = AppSettings.get(context)
+                if (isHealthyMemoCount(stats.memos, settings.autoBackupKeepMemos)) {
+                    settings.autoBackupKeepName = filename
+                    settings.autoBackupKeepMemos = stats.memos
+                }
+                protect = settings.autoBackupKeepName
+                pruneAutoBackups(tree, protect)
+            } else null
             diag.log("backup_done", "kind" to kind, "memos" to stats.memos, "items" to stats.items,
                 "tags" to stats.tags, "templates" to stats.templates, "bytes" to stats.bytes,
-                "replaced_same_name" to replaced, "pruned" to pruned)
+                "replaced_same_name" to replaced, "pruned" to pruned,
+                "kept_ref" to if (auto) (protect != filename) else null)
             file.uri
         } catch (e: Exception) {
             val cleaned = runCatching { file.delete() }.getOrNull()
@@ -211,14 +224,15 @@ class BackupManager(private val context: Context) {
      * backup added one file per day forever.)
      */
     /** @return "削除した数/対象の数" (失敗した分は差で分かる)。例外なら "err"。 */
-    private fun pruneAutoBackups(tree: DocumentFile): String {
+    private fun pruneAutoBackups(tree: DocumentFile, protect: String?): String {
         return try {
             val autos = tree.listFiles()
                 .filter { f ->
                     val n = f.name ?: return@filter false
                     f.isFile && n.startsWith(AUTO_PREFIX) && n.endsWith(".json")
                 }
-            val old = autos.sortedByDescending { it.name }.drop(AUTO_KEEP)
+            val doomed = autoBackupsToDelete(autos.mapNotNull { it.name }, AUTO_KEEP, protect).toSet()
+            val old = autos.filter { it.name in doomed }
             val deleted = old.count { runCatching { it.delete() }.getOrDefault(false) }
             "$deleted/${old.size} kept=${autos.size - old.size}"
         } catch (e: Exception) {
@@ -232,6 +246,17 @@ class BackupManager(private val context: Context) {
         private const val MANUAL_PREFIX = "simple_memo_"
         private const val AUTO_PREFIX = "simple_memo_auto_"
         private const val AUTO_KEEP = 7
+
+        /**
+         * 前の守るバックアップ ([keptMemos] 件) と比べて、件数が半分未満に減っていないか。
+         * 減っていなければ今回のファイルを新しい守るバックアップにする。
+         */
+        internal fun isHealthyMemoCount(memos: Int, keptMemos: Int): Boolean =
+            memos * 2 >= keptMemos
+
+        /** 新しい順に [keep] 個を残し、それより古い物を消す。[protect] の名前は古くても消さない。 */
+        internal fun autoBackupsToDelete(names: List<String>, keep: Int, protect: String?): List<String> =
+            names.sortedDescending().drop(keep).filter { it != protect }
     }
 
     enum class ImportMode { OVERWRITE, MERGE }

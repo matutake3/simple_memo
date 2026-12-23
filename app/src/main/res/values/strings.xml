@@ -60,6 +60,8 @@
     <string name="backup_auto_label">自動バックアップ</string>
     <string name="backup_auto_desc">毎日 1 回 (端末アイドル時)、設定したフォルダに JSON 形式で保存</string>
     <string name="backup_auto_needs_folder">先にバックアップフォルダを設定してください</string>
+    <string name="backup_auto_stopped_message">自動バックアップを止めました。バックアップフォルダに書き込めなくなっています（機種変更や入れ直しの後に起きます）。フォルダを選び直すと再開できます。</string>
+    <string name="backup_auto_stopped_open">フォルダを選び直す</string>
     <string name="backup_last_format">前回のバックアップ: %1$s</string>
     <string name="backup_last_never">未実行</string>
 
@@ -90,6 +92,7 @@
     <string name="delete_memo_protected_blocked">このメモは保護されています。\n削除するには、編集画面で先に保護を解除してください。</string>
     <string name="saving">保存中…</string>
     <string name="memo_saved">保存しました</string>
+    <string name="memo_save_failed">保存できませんでした。端末の空き容量を確認してください</string>
 
     <!-- Color picker -->
     <string name="color_picker_title">カラーを選ぶ</string>
@@ -242,9 +245,9 @@
     <string name="tokushoho_url" translatable="false">https://morphyca.com/legal/tokushoho/</string>
     <!-- 不具合を報告 (診断ログ) -->
     <string name="settings_report_issue_title">不具合を報告</string>
-    <string name="settings_report_issue_summary">診断ログをコピーして報告ページを開きます。メモの中身は含みません</string>
-    <string name="settings_report_browser_hint">診断ログをコピーしました。開いたページの欄に貼り付けて送信してください。</string>
-    <string name="settings_report_no_browser">ブラウザが見つかりませんでした。コピーした診断ログを別の端末で送ってください。</string>
+    <string name="settings_report_issue_summary">送る内容をコピーして報告ページを開きます。メモの内容は含みません</string>
+    <string name="settings_report_browser_hint">送る内容をコピーしました。開いたページの欄に貼り付けて送ってください。</string>
+    <string name="settings_report_no_browser">ブラウザが見つかりませんでした。コピーした内容を別の端末から送ってください。</string>
     <string name="feedback_url" translatable="false">https://morphyca.com/product-feedback/</string>
     <!-- Billing feedback (2026-10-21) -->
     <string name="billing_connecting">Google Play に接続しています…</string>

@@ -49,13 +49,28 @@ class App : Application(), androidx.work.Configuration.Provider {
             jp.simplist.memo.data.AppSettings.get(this).themeMode.toNightMode(),
         )
         jp.simplist.memo.update.UpdateCheckWorker.schedule(this)
+        // 設定だけ引き継がれて (機種変更・再インストール) 自動バックアップの予約が無い時に予約し直す。
+        bgScope.launch {
+            try {
+                jp.simplist.memo.backup.BackupScheduler.ensureScheduled(this@App)
+            } catch (e: Exception) {
+                diag.logError("backup_ensure_err", e)
+            }
+        }
         TrialManager.initialize(this)
         createChecklistChannel()
         createTrialExpiredChannel()
         createReminderChannel()
         // Alarms do not survive a force-stop; hand every stored reminder back
         // to AlarmManager whenever the process comes up.
-        bgScope.launch { jp.simplist.memo.reminder.ReminderScheduler.rescheduleAll(this@App) }
+        bgScope.launch {
+            try {
+                jp.simplist.memo.reminder.ReminderScheduler.rescheduleAll(this@App)
+            } catch (e: Exception) {
+                // DB が開けない・読めない時に起動のたびに強制終了しないよう、記録だけする。
+                diag.logError("reminder_resched_err", e)
+            }
+        }
         purgeExpiredTrash()
     }
 

@@ -59,14 +59,7 @@ class QuickAddItemActivity : AppCompatActivity() {
         val cancelBtn = findViewById<Button>(R.id.quickAddCancel)
         val submitBtn = findViewById<Button>(R.id.quickAddSubmit)
 
-        // タイトル表示 (メモ名がなければ「リスト」フォールバック)
-        lifecycleScope.launch {
-            val memo = withContext(Dispatchers.IO) {
-                MemoRepository.get(this@QuickAddItemActivity).getMemo(memoId)
-            }
-            val displayTitle = memo?.title?.takeIf { it.isNotBlank() } ?: "リスト"
-            titleView.text = "${displayTitle}に追加"
-        }
+        loadTitle(titleView)
 
         cancelBtn.setOnClickListener { finish() }
         submitBtn.setOnClickListener { commitAndClose(input.text.toString()) }
@@ -85,6 +78,40 @@ class QuickAddItemActivity : AppCompatActivity() {
         }
     }
 
+    /** タイトル表示 (メモ名がなければ「リスト」フォールバック) */
+    private fun loadTitle(titleView: TextView) {
+        val id = memoId
+        lifecycleScope.launch {
+            val memo = withContext(Dispatchers.IO) {
+                MemoRepository.get(this@QuickAddItemActivity).getMemo(id)
+            }
+            if (id != memoId) return@launch
+            val displayTitle = memo?.title?.takeIf { it.isNotBlank() } ?: "リスト"
+            titleView.text = "${displayTitle}に追加"
+        }
+    }
+
+    /**
+     * singleInstance なので、ホームで離れた後に別のウィジェットから押されると、残っていた
+     * この画面に届く。memoId を読み直さないと、前に押したリストに項目が入る。
+     */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val newId = intent.getLongExtra(EXTRA_MEMO_ID, -1L)
+        if (newId <= 0L) { finish(); return }
+        if (!jp.simplist.memo.trial.TrialManager.get().canEditMemos()) {
+            android.widget.Toast.makeText(this, R.string.trial_locked_message, android.widget.Toast.LENGTH_LONG).show()
+            finish(); return
+        }
+        if (newId == memoId) return
+        memoId = newId
+        val titleView = findViewById<TextView>(R.id.quickAddTitle) ?: return
+        titleView.text = ""
+        findViewById<EditText>(R.id.quickAddInput)?.setText("")
+        loadTitle(titleView)
+    }
+
     override fun onResume() {
         super.onResume()
         // プライバシーロック: この画面は ThemedActivity を継承していないので自前で呼ぶ。
@@ -95,6 +122,7 @@ class QuickAddItemActivity : AppCompatActivity() {
     private fun commitAndClose(rawText: String) {
         val text = rawText.trim()
         if (text.isEmpty()) { finish(); return }
+        val memoId = memoId
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 val repo = MemoRepository.get(this@QuickAddItemActivity)

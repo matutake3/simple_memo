@@ -79,6 +79,23 @@ class AppSettings private constructor(context: Context) {
         get() = prefs.getLong(KEY_BACKUP_LAST, 0L)
         set(value) { prefs.edit().putLong(KEY_BACKUP_LAST, value).apply() }
 
+    /**
+     * 最後の「件数が大きく減っていない」自動バックアップのファイル名とメモ件数。
+     * 件数が急に減った後 (DB の作り直しなど) も、このファイルだけは古くなっても消さない。
+     */
+    /** 自動バックアップを止めたことを、ホーム画面でまだ知らせていない。 */
+    var autoBackupStoppedNotice: Boolean
+        get() = prefs.getBoolean(KEY_BACKUP_STOPPED_NOTICE, false)
+        set(value) { prefs.edit().putBoolean(KEY_BACKUP_STOPPED_NOTICE, value).apply() }
+
+    var autoBackupKeepName: String?
+        get() = prefs.getString(KEY_BACKUP_KEEP_NAME, null)
+        set(value) { prefs.edit().putString(KEY_BACKUP_KEEP_NAME, value).apply() }
+
+    var autoBackupKeepMemos: Int
+        get() = prefs.getInt(KEY_BACKUP_KEEP_MEMOS, 0)
+        set(value) { prefs.edit().putInt(KEY_BACKUP_KEEP_MEMOS, value).apply() }
+
     /** メモカード上にタグの先頭 1 文字をミニチップで表示するか。 */
     var showTagInitialOnCard: Boolean
         get() = prefs.getBoolean(KEY_TAG_INITIAL, false)
@@ -141,6 +158,9 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_BACKUP_FOLDER = "backup_folder_uri"
         private const val KEY_BACKUP_AUTO = "backup_auto_enabled"
         private const val KEY_BACKUP_LAST = "backup_last_at"
+        private const val KEY_BACKUP_KEEP_NAME = "backup_keep_name"
+        private const val KEY_BACKUP_STOPPED_NOTICE = "backup_stopped_notice"
+        private const val KEY_BACKUP_KEEP_MEMOS = "backup_keep_memos"
         private const val KEY_TAG_INITIAL = "tag_initial_on_card"
         private const val KEY_STYLE_MODE = "style_mode"
         private const val KEY_THEME_MODE = "theme_mode"

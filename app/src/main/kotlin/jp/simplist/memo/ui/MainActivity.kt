@@ -42,6 +42,11 @@ import kotlinx.coroutines.launch
  */
 class MainActivity : ThemedActivity() {
     private var updateGate: jp.simplist.memo.update.ImmediateUpdateGate? = null
+    /**
+     * 後から確定する支払い (コンビニ払いなど) や、送れなかった承認をここでも拾う。
+     * 設定画面でしか照合しないと、確定から 3 日で Play が自動返金してしまう。
+     */
+    private var billing: jp.simplist.memo.billing.BillingManager? = null
 
     /** lockOverlay で自前の目隠しをするので、ThemedActivity 側の認証処理は止める。 */
     override val handlesPrivacyLockItself: Boolean = true
@@ -74,6 +79,7 @@ class MainActivity : ThemedActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         updateGate = jp.simplist.memo.update.ImmediateUpdateGate(this)
+        billing = jp.simplist.memo.billing.BillingManager(this).also { it.connect() }
         binding.root.applySystemBarsInsets()
 
         memoRepo = MemoRepository.get(this)
@@ -101,6 +107,12 @@ class MainActivity : ThemedActivity() {
         }
     }
 
+    override fun onDestroy() {
+        billing?.release()
+        billing = null
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
         updateGate?.check()
@@ -109,12 +121,33 @@ class MainActivity : ThemedActivity() {
         if (settings.privacyLockEnabled && !PrivacyLockController.isUnlocked()) {
             binding.lockOverlay.visibility = View.VISIBLE
         }
+        // 自動バックアップのフォルダ許可が無くなっていたら止めて、ここで一度知らせる。
+        // バックアップ画面を開かない人には、ほかに止まったことが伝わる所が無い。
+        jp.simplist.memo.backup.BackupScheduler.resetIfFolderLost(this)
         PrivacyLockController.guard(this) {
             binding.lockOverlay.visibility = View.GONE
+            maybeShowBackupStopped()
         }
         maybeShowGuide()
         // タグ先頭文字オプションは設定画面から戻ったときに反映
         memoAdapter.setShowTagInitial(settings.showTagInitialOnCard)
+    }
+
+    /** 自動バックアップを止めたことを一度だけ知らせ、バックアップ画面へ案内する。 */
+    private fun maybeShowBackupStopped() {
+        if (!settings.autoBackupStoppedNotice) return
+        binding.root.post {
+            if (isFinishing || coachGuide != null || !settings.autoBackupStoppedNotice) return@post
+            if (binding.lockOverlay.visibility == View.VISIBLE) return@post
+            settings.autoBackupStoppedNotice = false
+            AlertDialog.Builder(this)
+                .setMessage(R.string.backup_auto_stopped_message)
+                .setPositiveButton(R.string.backup_auto_stopped_open) { _, _ ->
+                    startActivity(Intent(this, jp.simplist.memo.backup.BackupActivity::class.java))
+                }
+                .setNegativeButton(R.string.action_later, null)
+                .show()
+        }
     }
 
     /**
@@ -283,6 +316,11 @@ class MainActivity : ThemedActivity() {
                         allMemos = memos
                         allTags = tags
                         allItemsByMemo = items.groupBy { it.memoId }
+                        // 選んでいたタグが消えた時 (削除・上書きの読み込み) は「すべて」に戻す。
+                        val sel = currentSelection
+                        if (sel is TagFilterSelection.Specific && tags.none { it.id == sel.tagId }) {
+                            currentSelection = TagFilterSelection.All
+                        }
                         tagFilterBinder.bind(tags, currentSelection)
                         refreshList()
                     }

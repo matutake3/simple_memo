@@ -327,7 +327,8 @@ class EditMemoActivity : ThemedActivity() {
         }
         val title = binding.titleEdit.text?.toString()?.takeIf { it.isNotEmpty() }
         val body = binding.bodyEdit.text?.toString()?.takeIf { it.isNotEmpty() }
-        if (current.title == title && current.body == body) {
+        // 直前の保存が失敗していたら、memo は先に新しい内容へ変わっているので比べずに書き直す。
+        if (!saveFailed && current.title == title && current.body == body) {
             dirtyLogged = false
             // debounce は文字が変わった後にしか来ないので、ここに来るのは戻した時だけ。
             // pause / back では毎回来るが、離脱の時点で保存済みだった証拠になる。
@@ -352,6 +353,12 @@ class EditMemoActivity : ThemedActivity() {
             }
         }
     }
+
+    /**
+     * 直前の保存が失敗した印。saveImmediate は書く前に memo を新しい内容にするので、
+     * 失敗した後は「memo と入力欄が同じ」になり、印が無いと二度と保存し直さない。
+     */
+    @Volatile private var saveFailed: Boolean = false
 
     private fun saveImmediate(updated: Memo, src: String) {
         // 無料期間が切れた後は、どの経路から来ても DB に書かない。
@@ -383,6 +390,7 @@ class EditMemoActivity : ThemedActivity() {
                         stage = "write"
                         memoId = repo.insertMemo(state)
                         stage = "done"
+                        saveFailed = false
                         diag.log("save_done", "id" to memoId, "op" to "insert", "src" to src,
                             "len" to (state.title?.length ?: 0) + (state.body?.length ?: 0))
                         startObserving()
@@ -390,6 +398,7 @@ class EditMemoActivity : ThemedActivity() {
                         stage = "write"
                         repo.updateMemo(state)
                         stage = "done"
+                        saveFailed = false
                         diag.log("save_done", "id" to state.id, "op" to "update", "src" to src,
                             "len" to (state.title?.length ?: 0) + (state.body?.length ?: 0))
                     }
@@ -399,7 +408,10 @@ class EditMemoActivity : ThemedActivity() {
             } catch (e: Exception) {
                 stage = "error"
                 diag.logError("save_err", e, "id" to memoId, "src" to src)
-                throw e
+                saveFailed = true
+                // 投げ直すと強制終了して、打っていた文字ごと画面が消える。画面は残して知らせる。
+                android.widget.Toast.makeText(applicationContext, R.string.memo_save_failed,
+                    android.widget.Toast.LENGTH_LONG).show()
             }
         }
         // 画面が閉じて lifecycleScope が止まると、本体が一度も走らずに終わることがある。

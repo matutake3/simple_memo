@@ -109,7 +109,7 @@ class EditChecklistActivity : ThemedActivity() {
             override fun handleOnBackPressed() { leaveScreen() }
         })
 
-        lifecycleScope.launch {
+        lifecycleScope.launch(writeErrors) {
             if (memoId == 0L) {
                 // 新規リストはタイトル / 項目が入るまで DB に書かない。
                 // 共有・テンプレートの流し込みは最初の 1 回だけ (復帰時にやると二重に入る)。
@@ -160,7 +160,7 @@ class EditChecklistActivity : ThemedActivity() {
 
         binding.emptyFirstRow.setOnClickListener {
             if (!canEdit) return@setOnClickListener
-            lifecycleScope.launch {
+            lifecycleScope.launch(writeErrors) {
                 ensureMemoInserted()
                 if (memoId == 0L) return@launch
                 val newId = repo.insertChecklistItem(
@@ -196,13 +196,13 @@ class EditChecklistActivity : ThemedActivity() {
         adapter = ChecklistItemAdapter(
             onChecked = { item, checked ->
                 // チェックの ON/OFF は無料期間が切れた後も使える (ウィジェットと同じ扱い)。
-                lifecycleScope.launch { repo.setItemChecked(item.id, checked) }
+                lifecycleScope.launch(writeErrors) { repo.setItemChecked(item.id, checked) }
             },
             onTextChanged = { item, text ->
                 if (!canEdit) return@ChecklistItemAdapter
                 // 文字だけを書く。行ごと書くと、画面が持っている古い並び順やチェック状態で
                 // DB を上書きしてしまう (ドラッグ後に文字を直すと元の位置へ戻る不具合の原因)。
-                lifecycleScope.launch { repo.setChecklistItemText(item.id, text) }
+                lifecycleScope.launch(writeErrors) { repo.setChecklistItemText(item.id, text) }
             },
             onEnterPressed = { item -> handleItemEnter(item) },
             onBackspaceOnEmpty = { item -> handleItemBackspaceEmpty(item) },
@@ -239,11 +239,11 @@ class EditChecklistActivity : ThemedActivity() {
                 val pos = vh.bindingAdapterPosition
                 if (pos == RecyclerView.NO_POSITION) return
                 val item = adapter.itemAt(pos) ?: return
-                lifecycleScope.launch { repo.deleteChecklistItem(item.id) }
+                lifecycleScope.launch(writeErrors) { repo.deleteChecklistItem(item.id) }
                 // 誤スワイプ救済: 5 秒間「元に戻す」で復元可能
                 Snackbar.make(binding.root, "項目を削除しました", Snackbar.LENGTH_LONG)
                     .setAction("元に戻す") {
-                        lifecycleScope.launch {
+                        lifecycleScope.launch(writeErrors) {
                             // 同一 sortOrder で再 insert (id は新規採番)
                             repo.insertChecklistItem(item.copy(id = 0L))
                         }
@@ -269,7 +269,7 @@ class EditChecklistActivity : ThemedActivity() {
                 // ドラッグ終了で背景・影を元に戻す
                 vh.itemView.background = null
                 vh.itemView.elevation = 0f
-                lifecycleScope.launch { repo.applyChecklistOrder(adapter.currentIds()) }
+                lifecycleScope.launch(writeErrors) { repo.applyChecklistOrder(adapter.currentIds()) }
             }
         }
         itemTouchHelper = ItemTouchHelper(callback)
@@ -327,7 +327,7 @@ class EditChecklistActivity : ThemedActivity() {
                     deleted = true
                     saveJob?.cancel()
                     val id = memoId
-                    lifecycleScope.launch {
+                    lifecycleScope.launch(writeErrors) {
                         if (id != 0L) repo.moveToTrash(id, src = "edit_list_delete")
                         finish()
                     }
@@ -344,7 +344,7 @@ class EditChecklistActivity : ThemedActivity() {
             AlertDialog.Builder(this)
                 .setMessage(R.string.uncheck_all_confirm)
                 .setPositiveButton(R.string.action_uncheck) { _, _ ->
-                    lifecycleScope.launch { repo.uncheckAllItems(memoId) }
+                    lifecycleScope.launch(writeErrors) { repo.uncheckAllItems(memoId) }
                 }
                 .setNegativeButton(R.string.action_cancel, null)
                 .show()
@@ -354,7 +354,7 @@ class EditChecklistActivity : ThemedActivity() {
             AlertDialog.Builder(this)
                 .setMessage(R.string.delete_completed_confirm)
                 .setPositiveButton(R.string.action_delete) { _, _ ->
-                    lifecycleScope.launch { repo.deleteCheckedItems(memoId) }
+                    lifecycleScope.launch(writeErrors) { repo.deleteCheckedItems(memoId) }
                 }
                 .setNegativeButton(R.string.action_cancel, null)
                 .show()
@@ -419,7 +419,7 @@ class EditChecklistActivity : ThemedActivity() {
         // タイトルを即時保存 (debounce 待ちにしない)
         saveJob?.cancel()
         commitTitleNow()
-        lifecycleScope.launch {
+        lifecycleScope.launch(writeErrors) {
             ensureMemoInserted()
             if (memoId == 0L) return@launch
             val items = repo.getChecklistItems(memoId).sortedBy { it.sortOrder }
@@ -504,7 +504,7 @@ class EditChecklistActivity : ThemedActivity() {
             binding.titleEdit.setText(newTitle)
             saveJob?.cancel() // saved right below, not by the debounce
         }
-        lifecycleScope.launch {
+        lifecycleScope.launch(writeErrors) {
             if (newTitle != null) {
                 memo = (memo ?: Memo(type = MemoType.CHECKLIST)).copy(title = newTitle)
             }
@@ -619,7 +619,7 @@ class EditChecklistActivity : ThemedActivity() {
     /** 候補チップタップ時: 末尾に新規項目として追加してフォーカス。 */
     private fun onSuggestionTapped(text: String) {
         if (!ensureCanEdit()) return
-        lifecycleScope.launch {
+        lifecycleScope.launch(writeErrors) {
             ensureMemoInserted()
             if (memoId == 0L) return@launch
             val nextOrder = (currentItems.maxOfOrNull { it.sortOrder } ?: -1) + 1
@@ -650,7 +650,7 @@ class EditChecklistActivity : ThemedActivity() {
 
     /** 項目で Enter → 直下に新規項目を挿入してフォーカス。 */
     private fun handleItemEnter(item: ChecklistItem) {
-        lifecycleScope.launch {
+        lifecycleScope.launch(writeErrors) {
             val all = repo.getChecklistItems(memoId).sortedBy { it.sortOrder }
             // 並び順は画面の持つ値ではなく DB の今の値を使う (ドラッグ直後は画面側が古い)。
             val idx = all.indexOfFirst { it.id == item.id }
@@ -674,7 +674,7 @@ class EditChecklistActivity : ThemedActivity() {
 
     /** 空項目で Backspace → 削除して直前の項目 (なければ title) にフォーカス。 */
     private fun handleItemBackspaceEmpty(item: ChecklistItem) {
-        lifecycleScope.launch {
+        lifecycleScope.launch(writeErrors) {
             val all = repo.getChecklistItems(memoId).sortedBy { it.sortOrder }
             val idx = all.indexOfFirst { it.id == item.id }
             val prevId = if (idx > 0) all[idx - 1].id else null
@@ -699,7 +699,7 @@ class EditChecklistActivity : ThemedActivity() {
         if (!canEdit) return false
         val lines = SharedTextParser.splitItems(raw.toString())
         if (lines.size <= 1) return false
-        lifecycleScope.launch {
+        lifecycleScope.launch(writeErrors) {
             ensureMemoInserted()
             if (memoId == 0L) return@launch
             val all = repo.getChecklistItems(memoId).sortedBy { it.sortOrder }
@@ -740,7 +740,7 @@ class EditChecklistActivity : ThemedActivity() {
         binding.titleEdit.setText(titleLine)
         binding.titleEdit.setSelection(titleLine.length)
         saveJob?.cancel() // debounce 保存をキャンセルし、下で確定保存する
-        lifecycleScope.launch {
+        lifecycleScope.launch(writeErrors) {
             memo = (memo ?: Memo(type = MemoType.CHECKLIST)).copy(title = titleLine)
             if (memoId == 0L) ensureMemoInserted() else repo.updateMemo(memo!!)
             if (memoId == 0L) return@launch
@@ -800,11 +800,37 @@ class EditChecklistActivity : ThemedActivity() {
             return
         }
         val title = binding.titleEdit.text?.toString()?.takeIf { it.isNotEmpty() }
-        if (current.title == title) return
+        if (!titleSaveFailed && current.title == title) return
         saveImmediate(current.copy(title = title))
     }
 
     private val listDiag by lazy { jp.simplist.memo.diagnostic.DiagnosticLogger.get(this) }
+
+    /**
+     * 直前の保存が失敗した印。立っている間は「画面の memo と入力欄が同じ」でも書き直す
+     * (失敗しても memo は先に新しい内容へ変わっているので、比べるだけでは二度と保存しない)。
+     */
+    private var titleSaveFailed: Boolean = false
+    private var lastWriteErrorToastAt: Long = 0L
+
+    /**
+     * 項目の文字・チェック・追加・削除などの書き込みで投げられた例外を受ける。
+     * 受けないと空き容量が無い時に最初の 1 文字で強制終了する。記録して知らせるだけにする。
+     * 項目の文字は次の入力で全文を書き直すので、空きができれば追い付く。
+     */
+    private val writeErrors = kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+        titleSaveFailed = true
+        listDiag.logError("write_err", e, "id" to memoId, "type" to "list")
+        runOnUiThread {
+            // 1 文字ごとに失敗するので、知らせるのは数秒に 1 回まで。
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (lastWriteErrorToastAt == 0L || now - lastWriteErrorToastAt > 3_000L) {
+                lastWriteErrorToastAt = now
+                android.widget.Toast.makeText(applicationContext, R.string.memo_save_failed,
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     /**
      * ← / 戻る共通の離脱処理。ウィジェットから直接開いた場合この画面がタスク先頭になり、
@@ -841,6 +867,7 @@ class EditChecklistActivity : ThemedActivity() {
                         stage = "write"
                         memoId = repo.insertMemo(state)
                         stage = "done"
+                        titleSaveFailed = false
                         listDiag.log("save_done", "id" to memoId, "op" to "insert", "type" to "list")
                         startObservingMemo()
                         startObservingItems()
@@ -848,6 +875,7 @@ class EditChecklistActivity : ThemedActivity() {
                         stage = "write"
                         repo.updateMemo(state)
                         stage = "done"
+                        titleSaveFailed = false
                         listDiag.log("save_done", "id" to state.id, "op" to "update", "type" to "list")
                     }
                 }
@@ -856,7 +884,10 @@ class EditChecklistActivity : ThemedActivity() {
             } catch (e: Exception) {
                 stage = "error"
                 listDiag.logError("save_err", e, "id" to memoId, "type" to "list")
-                throw e
+                titleSaveFailed = true
+                // 投げ直すと強制終了して、打っていた文字ごと画面が消える。画面は残して知らせる。
+                android.widget.Toast.makeText(applicationContext, R.string.memo_save_failed,
+                    android.widget.Toast.LENGTH_LONG).show()
             }
         }
         job.invokeOnCompletion { cause ->
@@ -902,7 +933,7 @@ class EditChecklistActivity : ThemedActivity() {
         if (id != 0L) {
             jp.simplist.memo.diagnostic.DiagnosticLogger.get(this)
                 .log("blank_new_discard", "id" to id, "type" to "list", "items" to currentItems.size)
-            lifecycleScope.launch { repo.deletePermanently(id, src = "edit_list_blank") }
+            lifecycleScope.launch(writeErrors) { repo.deletePermanently(id, src = "edit_list_blank") }
         }
         return true
     }

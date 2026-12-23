@@ -64,7 +64,10 @@ class ChecklistRemoteViewsService : RemoteViewsService() {
         override fun getCount(): Int = items.size
 
         override fun getViewAt(position: Int): RemoteViews {
-            val item = items.getOrNull(position) ?: return getLoadingView()!!
+            // 項目が減った直後にホーム画面が古い件数で取りに来た時は、空の行を返す
+            // (getLoadingView は null なので !! にすると強制終了する)。
+            val item = items.getOrNull(position)
+                ?: return RemoteViews(context.packageName, R.layout.widget_checklist_item)
             val views = RemoteViews(context.packageName, R.layout.widget_checklist_item)
             // 完了項目はテキストに打ち消し線 + 淡色。RemoteViews は CharSequence を受けるので
             // Spannable で StrikethroughSpan を載せて渡す。

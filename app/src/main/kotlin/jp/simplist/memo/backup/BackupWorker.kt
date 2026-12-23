@@ -38,6 +38,13 @@ class BackupWorker(
         }
         val tree = Uri.parse(folderStr)
         return try {
+            // メモが 0 件の時は書かない。DB の再作成や誤った上書きの後に空のファイルを毎日書くと、
+            // 古い自動バックアップを 1 個ずつ消して、1 週間で戻せる物が無くなる。
+            val active = jp.simplist.memo.data.MemoDatabase.get(applicationContext).memoDao().countActive()
+            if (active == 0) {
+                diag.log("backup_skip", "reason" to "no_memos")
+                return Result.success()
+            }
             val mgr = BackupManager(applicationContext)
             val result = mgr.exportJsonToTreeUri(tree, auto = true)
             if (result != null) Result.success() else {

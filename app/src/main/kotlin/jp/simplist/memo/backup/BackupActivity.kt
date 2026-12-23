@@ -55,6 +55,14 @@ class BackupActivity : ThemedActivity() {
 
         binding.backButton.setOnClickListener { finish() }
 
+        // 機種変更・再インストールで設定だけ引き継がれると、フォルダの書き込み許可が無いまま
+        // 「ON・フォルダ設定済み」に見える。許可が無ければ未設定に戻して選び直してもらう。
+        if (BackupScheduler.resetIfFolderLost(this)) {
+            // この画面で知らせたので、ホーム画面ではもう出さない。
+            settings.autoBackupStoppedNotice = false
+            Toast.makeText(this, R.string.backup_auto_needs_folder, Toast.LENGTH_LONG).show()
+        }
+
         binding.rowBackupFolder.setOnClickListener {
             // 既存設定があってもピッカーを開いて変更可能にする
             openTree.launch(null)
