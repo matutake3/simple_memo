@@ -58,7 +58,7 @@
     <string name="backup_folder_label">バックアップフォルダ</string>
     <string name="backup_folder_unset">未設定 (タップしてフォルダを選択)</string>
     <string name="backup_auto_label">自動バックアップ</string>
-    <string name="backup_auto_desc">毎日 1 回 (端末アイドル時)、設定したフォルダに JSON 形式で保存</string>
+    <string name="backup_auto_desc">毎日1回、決めたフォルダにバックアップを保存します</string>
     <string name="backup_auto_needs_folder">先にバックアップフォルダを設定してください</string>
     <string name="backup_auto_stopped_message">自動バックアップを止めました。バックアップフォルダに書き込めなくなっています（機種変更や入れ直しの後に起きます）。フォルダを選び直すと再開できます。</string>
     <string name="backup_auto_stopped_open">フォルダを選び直す</string>
@@ -190,15 +190,15 @@
     <string name="trash_delete_all_confirm">ゴミ箱内のすべてのメモを完全に削除します</string>
 
     <!-- Backup -->
-    <string name="backup_section_export">手動エクスポート</string>
-    <string name="backup_section_import">インポート</string>
-    <string name="backup_export_txt">テキスト形式 (.txt) でエクスポート</string>
-    <string name="backup_export_json">JSON 形式 (.json) でエクスポート</string>
+    <string name="backup_section_export">ファイルに書き出す</string>
+    <string name="backup_section_import">ファイルから戻す</string>
+    <string name="backup_export_txt">テキストファイル（.txt）で書き出す</string>
+    <string name="backup_export_json">バックアップ用のファイルで書き出す（復元に使えます）</string>
     <string name="backup_import">ファイルから復元する</string>
-    <string name="backup_import_overwrite">上書き</string>
-    <string name="backup_import_merge">マージ（追加）</string>
+    <string name="backup_import_overwrite">今のメモと入れ替える</string>
+    <string name="backup_import_merge">今のメモに追加</string>
     <string name="backup_import_dialog_title">復元方法を選択</string>
-    <string name="backup_export_done">エクスポートしました</string>
+    <string name="backup_export_done">書き出しました</string>
     <string name="backup_import_done">復元しました（%1$d 件）</string>
     <string name="backup_import_failed">復元に失敗しました</string>
 
@@ -209,7 +209,7 @@
     <string name="privacy_lock_unavailable">この端末では生体認証を利用できません</string>
 
     <!-- Onboarding -->
-    <string name="onboarding_subtitle">広告なし・完全ローカル保存。\nまずは最初のメモを書いてみましょう。</string>
+    <string name="onboarding_subtitle">広告なし。メモはスマホの中だけに保存します。\nまずは最初のメモを書いてみましょう。</string>
     <string name="onboarding_widget_title">ホーム画面ウィジェット</string>
     <string name="onboarding_widget_desc">よく使うリストをホーム画面に貼ることができます（あとで設定 OK）</string>
     <string name="onboarding_notification_title">通知（Android 13+）</string>
