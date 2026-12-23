@@ -52,7 +52,11 @@ class UpdateCheckWorker(
 
     companion object {
         private const val WORK_NAME = "update_check"
-        private const val CHANNEL_ID = "update"
+        // Silent channel: the daily check runs at any hour. A channel's
+        // importance can't be lowered once created, hence a new id; the old
+        // sounding channel is deleted.
+        private const val CHANNEL_ID = "update_silent"
+        private const val CHANNEL_ID_LEGACY = "update"
         private const val NOTIF_ID = 47_011
         private const val REQ_TAP = 47_012
 
@@ -69,11 +73,15 @@ class UpdateCheckWorker(
         private fun ensureChannel(ctx: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+            // Keep a user's "off" from the old channel: it is lost on delete.
+            val legacyOff = nm.getNotificationChannel(CHANNEL_ID_LEGACY)
+                ?.importance == NotificationManager.IMPORTANCE_NONE
+            nm.deleteNotificationChannel(CHANNEL_ID_LEGACY)
             nm.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,
                     ctx.getString(R.string.notif_channel_update),
-                    NotificationManager.IMPORTANCE_DEFAULT,
+                    if (legacyOff) NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_LOW,
                 ).apply { description = ctx.getString(R.string.notif_channel_update_desc) },
             )
         }
@@ -100,7 +108,8 @@ class UpdateCheckWorker(
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setContentIntent(tap)
                 .setAutoCancel(true)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setOnlyAlertOnce(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
             try {
                 nm.notify(NOTIF_ID, notif)
