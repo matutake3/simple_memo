@@ -79,7 +79,7 @@ class MainActivity : ThemedActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         updateGate = jp.simplist.memo.update.ImmediateUpdateGate(this)
-        billing = jp.simplist.memo.billing.BillingManager(this).also { it.connect() }
+        billing = jp.simplist.memo.billing.BillingManager(this)
         binding.root.applySystemBarsInsets()
 
         memoRepo = MemoRepository.get(this)
@@ -115,6 +115,9 @@ class MainActivity : ThemedActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Every visit, not only the first: a slow payment may have completed
+        // while the app sat in recents (see BillingManager).
+        billing?.connect()
         updateGate?.check()
         // 認証必要なら目隠しオーバーレイを出してから guard を呼ぶ
         // (背後にメモ一覧が透けて見えないようにする)

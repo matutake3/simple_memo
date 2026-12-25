@@ -38,6 +38,9 @@ class UpdateCheckWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        // A payment that completed while the app was closed must reach the app
+        // within three days, or Play refunds it (see BillingManager).
+        runCatching { jp.simplist.memo.billing.BillingManager.syncInBackground(applicationContext) }
         val info = try {
             AppUpdateManagerFactory.create(applicationContext).requestAppUpdateInfo()
         } catch (_: Exception) {

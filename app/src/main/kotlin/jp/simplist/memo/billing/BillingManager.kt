@@ -17,6 +17,12 @@ import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import jp.simplist.memo.BuildConfig
 import jp.simplist.memo.R
 import jp.simplist.memo.trial.TrialManager
@@ -46,6 +52,12 @@ import java.lang.ref.WeakReference
  *   TrialManager.markPurchased() and acknowledged if needed (an unacknowledged
  *   purchase is retried on the next connect). If Play reports no purchase,
  *   a locally cached Pro flag is cleared (refund / chargeback).
+ *
+ * Slow payments (convenience store etc.): the purchase arrives as PENDING and
+ * turns PURCHASED hours later, with the app closed. Play refunds it unless it
+ * is acknowledged within three days of that. So the home screen asks Play on
+ * every resume, and [syncInBackground] asks once a day even when the app is
+ * never opened (a customer was refunded and locked out this way, 2026-12).
  */
 class BillingManager(
     context: Context,
@@ -58,6 +70,7 @@ class BillingManager(
     private val purchaseListener = PurchasesUpdatedListener { result, purchases ->
         if (result.responseCode == BillingClient.BillingResponseCode.OK && purchases != null) {
             for (p in purchases) handlePurchase(p)
+            if (purchases.any { isPendingUnlock(it) }) toast(R.string.billing_pending)
         } else {
             if (BuildConfig.DEBUG) {
                 Log.i(TAG, "purchases updated: code=${result.responseCode} ${result.debugMessage}")
@@ -249,8 +262,19 @@ class BillingManager(
         }
     }
 
-    /** Reconcile the local Pro flag with Play. */
-    private fun reconcile(userInitiated: Boolean) {
+    private fun isPendingUnlock(p: Purchase): Boolean =
+        PRODUCT_UNLOCK in p.products && p.purchaseState == Purchase.PurchaseState.PENDING
+
+    /**
+     * Reconcile the local Pro flag with Play. [onDone] runs once every
+     * acknowledgement has been answered. A pass with no screen passes
+     * [mayRevoke] false: only a visit may take the entitlement away.
+     */
+    private fun reconcile(
+        userInitiated: Boolean,
+        mayRevoke: Boolean = true,
+        onDone: () -> Unit = {},
+    ) {
         client.queryPurchasesAsync(
             QueryPurchasesParams.newBuilder()
                 .setProductType(BillingClient.ProductType.INAPP)
@@ -258,28 +282,45 @@ class BillingManager(
         ) { result, purchases ->
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
                 if (userInitiated) toast(R.string.billing_unavailable)
+                onDone()
                 return@queryPurchasesAsync
             }
+            // Counts this pass itself plus every acknowledgement in flight.
+            val open = AtomicInteger(1)
+            val step = { if (open.decrementAndGet() == 0) onDone() }
             var foundActive = false
             for (p in purchases) {
                 if (PRODUCT_UNLOCK !in p.products) continue
                 if (p.purchaseState == Purchase.PurchaseState.PURCHASED) {
                     foundActive = true
-                    handlePurchase(p)
+                    open.incrementAndGet()
+                    handlePurchase(p, step)
                 }
             }
-            if (!foundActive && TrialManager.get().isPurchased()) {
+            if (mayRevoke && !foundActive && TrialManager.get().isPurchased()) {
                 TrialManager.get().clearPurchase()
             }
             if (userInitiated) {
-                toast(if (foundActive) R.string.restore_done else R.string.restore_none)
+                toast(
+                    when {
+                        foundActive -> R.string.restore_done
+                        purchases.any { isPendingUnlock(it) } -> R.string.billing_pending
+                        else -> R.string.restore_none
+                    }
+                )
             }
+            step()
         }
     }
 
-    private fun handlePurchase(purchase: Purchase) {
-        if (PRODUCT_UNLOCK !in purchase.products) return
-        if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return
+    /** [onSettled] runs once nothing is left to tell Play about this purchase. */
+    private fun handlePurchase(purchase: Purchase, onSettled: () -> Unit = {}) {
+        if (PRODUCT_UNLOCK !in purchase.products ||
+            purchase.purchaseState != Purchase.PurchaseState.PURCHASED
+        ) {
+            onSettled()
+            return
+        }
         // Fire the success callback only when this actually unlocks the app.
         // The silent startup check sees the same purchase on every launch,
         // and calling back each time showed "purchase complete" on every open.
@@ -297,7 +338,10 @@ class BillingManager(
                 ) {
                     Log.w(TAG, "acknowledge failed: ${ackResult.responseCode} ${ackResult.debugMessage}")
                 }
+                onSettled()
             }
+        } else {
+            onSettled()
         }
     }
 
@@ -308,5 +352,34 @@ class BillingManager(
     companion object {
         private const val TAG = "BillingManager"
         const val PRODUCT_UNLOCK = "permanent_unlock"
+
+        /**
+         * Ask Play about purchases without any screen, and wait until a found
+         * purchase has been acknowledged. Never clears an entitlement.
+         */
+        suspend fun syncInBackground(context: Context) {
+            withContext(Dispatchers.Main) {
+                val manager = BillingManager(context)
+                try {
+                    withTimeoutOrNull(SYNC_TIMEOUT_MS) {
+                        suspendCancellableCoroutine { cont ->
+                            val finish = { if (cont.isActive) cont.resume(Unit) }
+                            manager.ensureConnected(
+                                then = {
+                                    manager.reconcile(userInitiated = false, mayRevoke = false) {
+                                        manager.main.post { finish() }
+                                    }
+                                },
+                                onFail = { finish() },
+                            )
+                        }
+                    }
+                } finally {
+                    manager.release()
+                }
+            }
+        }
+
+        private const val SYNC_TIMEOUT_MS = 30_000L
     }
 }

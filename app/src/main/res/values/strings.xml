@@ -254,6 +254,7 @@
     <string name="billing_unavailable">Google Play に接続できませんでした。通信状態を確認して、もう一度お試しください。</string>
     <string name="restore_done">購入を復元しました。</string>
     <string name="restore_none">この Google アカウントでの購入は見つかりませんでした。</string>
+    <string name="billing_pending">お支払いが完了すると使えるようになります。</string>
     <!-- Update notice (2026-10-21) -->
     <string name="notif_channel_update">アプリの更新</string>
     <string name="notif_channel_update_desc">Google Play に新しいバージョンがあるときのお知らせ</string>

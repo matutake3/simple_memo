@@ -5,6 +5,7 @@
   ボディ内: ListView + クイック追加行 (最下段)。
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widgetRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -82,6 +83,7 @@
                     android:layout_height="16dp"
                     android:src="@drawable/ic_add"
                     android:tint="@color/widget_ink_secondary"
+                    tools:ignore="UseAppTint"
                     android:contentDescription="@null" />
 
                 <TextView
